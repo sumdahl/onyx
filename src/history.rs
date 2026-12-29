@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::safe_delete::Logged;
 use crate::scan::human_size;
 
+mod browse;
 #[cfg(test)]
 mod tests;
+
+pub use browse::browse;
 
 /// SD-15's outcomes, as the log writes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -121,6 +124,15 @@ pub struct History {
     skipped_lines: usize,
 }
 
+/// HI-05, RS-06: what was put back freed nothing.
+fn freed(entries: &[Entry]) -> u64 {
+    entries
+        .iter()
+        .filter(|entry| !entry.is(Outcome::Restored))
+        .map(|entry| entry.bytes)
+        .sum()
+}
+
 /// FP-06: a confirmation changed nothing, so it isn't shown, and it isn't unreadable.
 fn is_confirmation(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line)
@@ -152,7 +164,7 @@ pub fn read(log: &Path) -> io::Result<Option<History>> {
 }
 
 /// The entries to show (HI-03, HI-04), newest first.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Shown {
     entries: Vec<Entry>,
     skipped_lines: usize,
@@ -199,12 +211,7 @@ impl History {
 impl Shown {
     /// HI-05
     fn freed(&self) -> u64 {
-        // RS-06: what was put back freed nothing.
-        self.entries
-            .iter()
-            .filter(|entry| !entry.is(Outcome::Restored))
-            .map(|entry| entry.bytes)
-            .sum()
+        freed(&self.entries)
     }
 
     fn trashed(&self) -> usize {
@@ -229,9 +236,14 @@ impl fmt::Display for Shown {
         writeln!(f)?;
         write!(
             f,
-            "Freed {} in {} entries",
+            "Freed {} in {} {}",
             human_size(self.freed()),
-            self.entries.len()
+            self.entries.len(),
+            if self.entries.len() == 1 {
+                "entry"
+            } else {
+                "entries"
+            }
         )?;
         match self.trashed() {
             0 => writeln!(f, ".")?,

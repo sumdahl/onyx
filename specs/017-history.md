@@ -29,6 +29,12 @@ Prefix: HI
 - **HI-06** A line that isn't a valid entry is skipped and counted, and the footer says so; the run exits 3 (P-13: partial). A missing log means "Nothing in the history yet" and exit 0. A log that can't be read is an error (exit 1).
 - **HI-07** `--json` prints `{"entries": [...], "skipped_lines": N, "left_out": N}`, each entry as it is in the log, newest first, after `--since` and `--limit`.
 
+### On a terminal (#110)
+
+- **HI-08** With stdin and stdout both terminals, and without `--json` or `--list`, `onyx history` opens a full screen: a heading per day with what was freed that day, then its entries, newest first. The time is shown once per minute, paths start from `~`, and the commands onyx runs itself have short names ("Pacman cache, old versions" for `paccache -rk2`). Others are shown without `sudo` and the program's folder. It shows every entry unless `--limit` is given; `--since` works as in HI-04. Otherwise the listing of HI-02 is printed, unchanged.
+- **HI-09** Enter shows the chosen entry in full: date and time, what happened, the whole path or command line, its exit status and size. Enter, `h`, `q` or Esc goes back.
+- **HI-10** The arrows, `j`/`k`, `g`/`G`, Page Up and Page Down move; `q`, Esc and Ctrl-C leave, with HI-06's exit code. The screen fits any size, on onyx's terminal code (AN-15, AN-16).
+
 ## Test strategy
 
 - Smoke tests on a temp home whose log is written by a real `onyx clean --yes` and `onyx installer --yes`, plus fake command entries and a corrupt line appended by the test.
@@ -37,6 +43,7 @@ Prefix: HI
 - HI-04: `--since` in the future shows none; `--since 2026-13-01` exits 2.
 - HI-06: the corrupt line is counted and the exit is 3.
 - HI-07: the JSON shape.
+- HI-08 to HI-10: the screen is pure functions from log, key and size to lines; one pty test opens it and an entry.
 
 ## Decisions
 

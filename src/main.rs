@@ -229,15 +229,18 @@ struct OptimizeArgs {
 
 #[derive(Clone, Args)]
 struct HistoryArgs {
-    /// Show at most this many entries.
-    #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..))]
-    limit: u32,
+    /// Show at most this many entries (default: 50 in the listing, all on the screen).
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    limit: Option<u32>,
     /// Show every entry.
     #[arg(long, conflicts_with = "limit")]
     all: bool,
     /// Only entries from this day on (YYYY-MM-DD, local time).
     #[arg(long, value_name = "DATE", value_parser = since_date)]
     since: Option<jiff::Timestamp>,
+    /// Print the listing even on a terminal, instead of opening the screen.
+    #[arg(long)]
+    list: bool,
 }
 
 /// HI-04: local midnight at the start of `date`.
@@ -804,6 +807,10 @@ fn run_analyze(
             "{}",
             colour().show(&analyze::Listing::new(&tree, depth, args.all))
         );
+        // AN-25: on stderr, so the listing itself stays the same.
+        if let Some(note) = analyze::size_note(std::path::Path::new(&tree.name)) {
+            eprintln!("{note}");
+        }
     }
     // AN-03, P-13
     Ok(if tree.partial {
@@ -1080,6 +1087,10 @@ fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             warn(&picked, &format!("onyx: {error}\n"));
             ExitCode::from(1)
         });
+        // MN-04: anything but an error was on that screen.
+        if entry.has_own_screen() && code != ExitCode::from(1) {
+            continue;
+        }
         // MN-04: ExitCode can't be read back, and onyx only uses 0 to 3.
         if let Some(n) = (1..=3).find(|n| code == ExitCode::from(*n)) {
             let text = colour().paint(Tone::Warn, &format!("Exit code {n}."));
@@ -1125,7 +1136,17 @@ fn run_history(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     // The path the log is written to, even when ONYX_NO_OPLOG stops new entries.
     let log = startup.env.dirs.state.join("onyx/operations.log");
-    let Some(history) = onyx::history::read(&log)? else {
+    let history = onyx::history::read(&log)?;
+    // HI-08
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if terminal && !cli.json && !args.list {
+        let limit = args.limit.map(|limit| limit as usize);
+        let shown = history.map_or_else(Default::default, |h| h.select(args.since, limit));
+        let code = shown.exit_code();
+        onyx::history::browse(shown, &startup.env.dirs.home)?;
+        return Ok(ExitCode::from(code));
+    }
+    let Some(history) = history else {
         if cli.json {
             println!(
                 "{}",
@@ -1136,7 +1157,7 @@ fn run_history(
         }
         return Ok(ExitCode::SUCCESS);
     };
-    let limit = (!args.all).then_some(args.limit as usize);
+    let limit = (!args.all).then_some(args.limit.map_or(50, |limit| limit as usize));
     let shown = history.select(args.since, limit);
     if cli.json {
         println!("{}", serde_json::to_string(&shown)?);

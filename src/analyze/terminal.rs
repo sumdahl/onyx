@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use super::browse::{Browser, Effect, Key, keys};
+use super::browse::{Browser, Effect, Key, keys, rows_in};
 use super::{AnalyzeError, Node, Progress, files, measure_folders};
 use crate::safe_delete::{
     self, Candidate, Context, Execution, Mode, Outcome, Permissions, Plan, Privilege,
@@ -34,13 +34,14 @@ pub fn browse(root: &Path, ctx: &Context, dry_run: Option<&str>) -> Result<(), B
         return Ok(());
     };
     let mut browser = Browser::new(root.to_owned(), tree, files(root, dev));
+    browser.set_note(super::size_note(root));
     let mut size = (0, 0);
     loop {
         // AN-16: checked on every key, and between reads while idle.
         let now = screen.size();
         if now != size || !queued.is_empty() {
             size = now;
-            browser.set_rows(size.1.saturating_sub(2));
+            browser.set_rows(rows_in(size.1));
         }
         for key in std::mem::take(&mut queued) {
             match browser.press(key) {

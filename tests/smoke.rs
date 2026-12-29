@@ -2832,6 +2832,34 @@ fn mn_01_mn_02_the_menu_opens_on_a_terminal_and_q_restores_it() {
 }
 
 #[test]
+fn hi_08_hi_09_history_opens_a_screen_on_a_terminal() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.file(".local/state/onyx/operations.log", 0);
+    fs::write(
+        home.path.join(".local/state/onyx/operations.log"),
+        r#"{"time":"2026-10-30T10:00:00Z","command":["/usr/bin/sudo","--","/usr/bin/paccache","-rk2"],"exit":0,"bytes":1048576}"#,
+    )
+    .unwrap();
+    let before = snapshot(&home.path);
+    let Some((code, screen)) = onyx_pty(&home, "history", &["\r", "q", "q"], &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("Pacman cache, old versions"), "{screen}");
+    assert!(screen.contains("/usr/bin/paccache -rk2"), "HI-09: {screen}");
+    assert!(restored(&screen), "{screen:?}");
+    assert_eq!(snapshot(&home.path), before);
+
+    let (code, listing) = onyx_pty(&home, "history --list", &[], &[]).unwrap();
+    assert_eq!(code, Some(0), "{listing}");
+    assert!(listing.contains("Freed 1.0 MiB in 1 entry"), "{listing}");
+    assert!(!listing.contains("\x1b[?1049h"), "{listing:?}");
+}
+
+#[test]
 fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     if is_root() {
         return eprintln!("skipped: onyx refuses root (CL-07)");

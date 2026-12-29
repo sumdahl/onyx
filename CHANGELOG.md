@@ -7,6 +7,9 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 ## [Unreleased]
 
 ### Changed
+- `onyx history` on a terminal opens a screen grouped by day, with short names, and Enter for the full details. `--list` prints the listing as before; pipes and `--json` are unchanged.
+- `onyx analyze` has a clearer screen: a summary line, dimmed small items, no empty bars. On btrfs it says that sizes are before compression.
+- Leaving `Analyze`, `Status` or `History` goes straight back to the menu.
 - `onyx analyze` is faster and lighter on the CPU: it no longer looks up every file's full path again, and uses at most 6 threads.
 
 ### Fixed
