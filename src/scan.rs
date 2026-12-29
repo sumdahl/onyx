@@ -73,7 +73,14 @@ pub struct Survey {
 
 /// Matches the enabled rules and measures them without changing anything (SC-01).
 pub fn scan(startup: &Startup) -> Result<ScanReport, PlanRefused> {
-    survey(&startup.rules, startup, None).map(|survey| ScanReport {
+    // CN-13: what a plain `onyx clean` would act on.
+    let rules: Vec<Rule> = startup
+        .rules
+        .iter()
+        .filter(|rule| !rule.opt_in)
+        .cloned()
+        .collect();
+    survey(&rules, startup, None).map(|survey| ScanReport {
         freed_by: Some("onyx clean"),
         ..survey.report
     })
@@ -321,8 +328,10 @@ impl fmt::Display for ScanReport {
         writeln!(f)?;
         if !self.inactive.is_empty() {
             let text = match self.inactive.len() {
-                1 => "1 rule inactive: the tool it cleans up after isn't installed.".to_owned(),
-                n => format!("{n} rules inactive: the tools they clean up after aren't installed."),
+                1 => "1 rule inactive: its tool isn't installed or has no version set.".to_owned(),
+                n => format!(
+                    "{n} rules inactive: their tools aren't installed or have no version set."
+                ),
             };
             writeln!(f, "{text}")?;
         }

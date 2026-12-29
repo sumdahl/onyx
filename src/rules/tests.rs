@@ -413,7 +413,11 @@ const BUILT_IN_LAYOUT: &[(&str, &[&str], &[&str])] = &[
         &[".local/share/pnpm/global"],
     ),
     ("yarn-cache", &[".cache/yarn"], &[".config/yarn"]),
-    ("bun-cache", &[".bun/install/cache"], &[".bun/bin"]),
+    (
+        "bun-cache",
+        &[".bun/install/cache", ".cache/.bun/install/cache"],
+        &[".bun/bin"],
+    ),
     (
         "cargo-registry",
         &[".cargo/registry/cache", ".cargo/registry/src"],
@@ -440,10 +444,14 @@ const BUILT_IN_LAYOUT: &[(&str, &[&str], &[&str])] = &[
     (
         "jetbrains-cache",
         &[
-            ".cache/JetBrains/IntelliJIdea2025.2",
-            ".cache/JetBrains/RustRover2025.1",
+            ".cache/JetBrains/IntelliJIdea2025.2/caches",
+            ".cache/JetBrains/IntelliJIdea2025.2/index",
+            ".cache/JetBrains/RustRover2025.1/caches",
         ],
-        &[".config/JetBrains/IntelliJIdea2025.2"],
+        &[
+            ".cache/JetBrains/IntelliJIdea2025.2/LocalHistory",
+            ".config/JetBrains/IntelliJIdea2025.2",
+        ],
     ),
     (
         "firefox-cache",
@@ -553,6 +561,15 @@ fn br_02_rules_name_the_processes_that_own_their_data() {
 }
 
 #[test]
+fn br_02_a_running_jetbrains_ide_is_recognised_by_its_launcher() {
+    let rules = load(Path::new("/nonexistent")).unwrap();
+    let rule = rules.iter().find(|r| r.id.0 == "jetbrains-cache").unwrap();
+    for program in ["idea", "pycharm", "datagrip", "fsnotifier", "java"] {
+        assert!(rule.processes.iter().any(|p| p == program), "{program}");
+    }
+}
+
+#[test]
 fn br_03_cleanup_commands_are_exactly_the_reviewed_ones() {
     let expected = [
         ("npm-cache", "npm cache clean --force"),
@@ -576,6 +593,17 @@ fn br_03_cleanup_commands_are_exactly_the_reviewed_ones() {
         .collect();
     want.sort();
     assert_eq!(got, want);
+}
+
+#[test]
+fn br_06_only_maven_is_opt_in() {
+    let opt_in: Vec<String> = load(Path::new("/nonexistent"))
+        .unwrap()
+        .into_iter()
+        .filter(|rule| rule.opt_in)
+        .map(|rule| rule.id.0)
+        .collect();
+    assert_eq!(opt_in, ["maven-repository"]);
 }
 
 #[test]

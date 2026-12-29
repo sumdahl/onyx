@@ -21,7 +21,7 @@ pub struct Busy {
     pub program: String,
 }
 
-/// CN-02: the rules `--only` and `--skip` select. `Err` names an id that isn't loaded.
+/// CN-02, CN-13: the rules `--only` and `--skip` select; an opt-in rule only by `--only`. `Err` names an id that isn't loaded.
 pub fn select(rules: &[Rule], only: &[String], skip: &[String]) -> Result<Vec<Rule>, String> {
     if let Some(unknown) = only
         .iter()
@@ -34,7 +34,7 @@ pub fn select(rules: &[Rule], only: &[String], skip: &[String]) -> Result<Vec<Ru
         .iter()
         .filter(|rule| {
             let id = rule.id.to_string();
-            (only.is_empty() || only.contains(&id)) && !skip.contains(&id)
+            (only.contains(&id) || (only.is_empty() && !rule.opt_in)) && !skip.contains(&id)
         })
         .cloned()
         .collect())

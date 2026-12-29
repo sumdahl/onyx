@@ -190,6 +190,7 @@ pub fn rules(app: &AppName) -> Result<Vec<Rule>, String> {
                 clean_with: Vec::new(),
                 processes: vec![app.to_string()],
                 requires: Vec::new(),
+                opt_in: false,
             })
         })
         .collect()

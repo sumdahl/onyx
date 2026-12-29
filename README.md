@@ -32,7 +32,8 @@ Total: 22.5 GiB can be freed with `onyx clean`.
 ```sh
 onyx clean --dry-run               # the preview only
 onyx clean --only npm-cache        # just one rule
-onyx clean --skip maven-repository # everything but one
+onyx clean --skip go-module-cache  # everything but one
+onyx clean --only maven-repository # opt-in: may hold your own local builds
 onyx clean --yes                   # no question (the preview is still printed)
 onyx clean --trash                 # move to the trash instead of deleting
 ```

@@ -38,7 +38,8 @@ id = "bun-cache"
 name = "Bun install cache"
 category = "dev-tools"
 kind = "regenerable"
-paths = ["~/.bun/install/cache"]
+# Bun uses the second one when XDG_CACHE_HOME is set.
+paths = ["~/.bun/install/cache", "$XDG_CACHE_HOME/.bun/install/cache"]
 processes = ["bun"]
 requires = ["bun"]
 
@@ -92,6 +93,8 @@ name = "Maven local repository"
 category = "dev-tools"
 kind = "regenerable"
 paths = ["~/.m2/repository"]
+# Also holds what `mvn install` built here, which no server may have (BR-06).
+opt_in = true
 processes = ["java"]
 
 [[rule]]
@@ -143,8 +146,13 @@ id = "jetbrains-cache"
 name = "JetBrains IDE caches"
 category = "dev-tools"
 kind = "regenerable"
-paths = ["$XDG_CACHE_HOME/JetBrains/*"]
-processes = ["java"]
+# Never the whole folder: it also holds LocalHistory, which can't be rebuilt (BR-05).
+paths = ["$XDG_CACHE_HOME/JetBrains/*/caches", "$XDG_CACHE_HOME/JetBrains/*/index"]
+processes = [
+    # The first one running is the one the preview names, so the helpers come last.
+    "idea", "pycharm", "webstorm", "phpstorm", "goland", "clion", "rubymine", "rider",
+    "datagrip", "dataspell", "rustrover", "aqua", "writerside", "mps", "java", "fsnotifier",
+]
 
 # Browsers: cache folders only, never the profile
 

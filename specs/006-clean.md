@@ -27,7 +27,8 @@ Prefix: CN
 ### Choosing
 - **CN-01** With no flags, `clean` acts on every enabled, applicable rule with matches, as `scan` shows them.
 - **CN-02** `--only <id>…` limits the run to the named rules; `--skip <id>…` leaves the named rules out. An id that names no loaded rule is a usage error (exit 2), as a typo would otherwise clean more than meant.
-- **CN-03** A rule whose `processes` (P-08) include a running program is left out, and the preview names the rule and the program. Running programs are read from `/proc/*/comm` and `/proc/*/cmdline` (the executable's base name).
+- **CN-03** A rule whose `processes` (P-08) include a running program is left out, and the preview names the rule and the program. Running programs are read from `/proc/*/comm`, `/proc/*/cmdline` and `/proc/*/exe` (the executable's base name). `exe` gives the real name of a program started through a symlink or under another name.
+- **CN-13** A rule with `opt_in = true` is left out of `scan` and of a plain `clean`. Only naming it with `--only` cleans it.
 
 ### Preview and consent
 - **CN-04** The live run prints the full preview before the first change: every rule, its size, its mode (rules going to the trash say so), and the command it would run (P-14). With `--json`, the preview is a JSON object on stdout before the result.

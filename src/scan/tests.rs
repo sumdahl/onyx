@@ -72,7 +72,7 @@ fn sc_05_lf_06_one_is_singular_and_only_scan_names_a_command() {
     };
     let one = report(1, Some("onyx clean"));
     assert!(
-        one.contains("1 rule inactive: the tool it cleans up after isn't installed."),
+        one.contains("1 rule inactive: its tool isn't installed or has no version set."),
         "{one}"
     );
     assert!(
@@ -80,7 +80,7 @@ fn sc_05_lf_06_one_is_singular_and_only_scan_names_a_command() {
         "{one}"
     );
     let two = report(2, None);
-    assert!(two.contains("2 rules inactive: the tools they"), "{two}");
+    assert!(two.contains("2 rules inactive: their tools"), "{two}");
     assert!(two.contains("Total: 0 B.\n"), "{two}");
     assert!(!two.contains("can be freed with"), "{two}");
 }
