@@ -935,6 +935,41 @@ fn cn_14_cn_15_cn_17_only_what_is_ticked_is_cleaned_after_the_preview_and_y() {
 }
 
 #[test]
+fn cn_18_what_was_unticked_is_remembered_after_a_yes_only() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(&format!(
+        "{PLAIN_JUNK_RULE}{}",
+        PLAIN_JUNK_RULE.replace("junk", "extra")
+    ));
+    let junk = home.file("junk/a", 64 * 1024);
+    let extra = home.file("extra/a", 32 * 1024);
+    let before = snapshot(&home.path);
+
+    // P-05, CN-05: neither a dry run nor a no saves the choice.
+    let dry = [" ", "\r"];
+    let Some((code, screen)) = onyx_pty(&home, "clean --pick --dry-run", &dry, &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    let (code, screen) = onyx_pty(&home, "clean --pick", &[" ", "\r", "n\n"], &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    assert_eq!(snapshot(&home.path), before);
+
+    let (code, screen) = onyx_pty(&home, "clean --pick", &[" ", "\r", "y\n"], &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(exists(&junk) && !exists(&extra), "{screen}");
+
+    // Next time junk starts unticked, so going straight on cleans only the other.
+    home.file("extra/a", 32 * 1024);
+    let (code, screen) = onyx_pty(&home, "clean --pick", &["\r", "y\n"], &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(exists(&junk) && !exists(&extra), "{screen}");
+}
+
+#[test]
 fn cn_14_picking_needs_a_terminal_and_no_json() {
     if is_root() {
         return eprintln!("skipped: onyx refuses root (CL-07)");

@@ -35,6 +35,7 @@ Prefix: CN
 - **CN-14** `onyx clean --pick` shows a full-screen checklist of the rules with something to clean, largest first, on onyx's terminal code (AN-15, AN-16). It needs a terminal on stdin and stdout and no `--json` (exit 2). The list only picks: nothing changes until the usual preview of what was picked and its question (CN-04, CN-05). `q`, Esc and Ctrl-C leave with "Nothing changed." and exit 0.
 - **CN-15** Every rule `--only` and `--skip` allow is listed. A rule starts ticked, except an opt-in rule that `--only` doesn't name (CN-13), which starts unticked with a warning. A rule whose program is running (CN-03) can't be ticked, and its line names the program to close. There is no way to force it. Space ticks and unticks, and `a` ticks every rule but the opt-in ones, or unticks everything when they already are. Enter goes on once something is ticked, and the last lines show how many are ticked and their size.
 - **CN-16** `r` measures again and looks again for running programs, keeping the user's ticks.
+- **CN-18** The list remembers which rules were left unticked, and starts with them unticked next time. It's saved after the yes to the question (CN-05), so a no or a dry run saves nothing, in `$XDG_STATE_HOME/onyx/unticked.json` (a list of rule ids), because onyx never writes its config (003). An opt-in rule always starts unticked, so it's never cleaned out of habit. A rule that wasn't offered or was in use keeps what was remembered. With `--only`, the named rules start ticked and nothing is saved. A missing or unreadable file means nothing is remembered, and a failed save is reported but doesn't stop the run.
 - **CN-17** After Enter, the picked rules are measured and checked for running programs again, so the preview shows what is true then, not when the list was drawn.
 
 ### Preview and consent
@@ -59,6 +60,7 @@ Prefix: CN
 - CN-03: a test starts a dummy process named like a rule's `processes` (a copy of `sleep` with that name) and checks the rule is left out.
 - CN-08: fake tools on a temp `$PATH`, one that succeeds and one that fails.
 - CN-15, CN-16: the list is pure functions from state and key to state and lines, as the browser's is; one pty test unticks a rule and checks only the other is cleaned.
+- CN-18: pty runs in one temp home: untick, yes, then the next list starts with it unticked; a no and a dry run leave no file.
 - P-05: `clean --dry-run` and `clean` answered "no" leave a snapshot of the temp home unchanged.
 
 ## Decisions

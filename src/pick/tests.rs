@@ -100,3 +100,30 @@ fn cn_15_the_screen_fits_and_says_why() {
         assert_eq!(&style::cut(line, 30), line, "too wide");
     }
 }
+
+#[test]
+fn cn_18_only_choices_are_remembered_and_the_rest_is_kept() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("onyx/unticked.json");
+    assert!(memory::load(&file).is_empty(), "no file yet");
+
+    let mut picker = picker();
+    picker.press(Key::Down);
+    picker.press(Key::Mark);
+    memory::save(&file, &picker.picked()).unwrap();
+    let saved: Vec<String> = memory::load(&file).into_iter().collect();
+    assert_eq!(saved, ["bun"], "not maven (opt-in) or brave (in use)");
+
+    std::fs::write(&file, r#"["brave","bun"]"#).unwrap();
+    picker.press(Key::Mark);
+    memory::save(&file, &picker.picked()).unwrap();
+    let saved: Vec<String> = memory::load(&file).into_iter().collect();
+    assert_eq!(
+        saved,
+        ["brave"],
+        "bun was ticked again; brave wasn't offered"
+    );
+
+    std::fs::write(&file, "not json").unwrap();
+    assert!(memory::load(&file).is_empty());
+}
