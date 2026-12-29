@@ -2820,7 +2820,7 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     assert!(screen.contains("Choose what to clean"), "CN-14: {screen}");
     // MN-03: the menu's --dry-run reached the command, which stopped at its preview.
     assert!(!screen.contains("Clean all of the above?"), "{screen}");
-    assert!(screen.contains("Press Enter to go back"), "{screen}");
+    assert!(screen.contains("Enter back"), "MN-06: {screen}");
     assert!(restored(&screen), "{screen:?}");
     assert!(exists(&junk));
     assert_eq!(snapshot(&home.path), before);
@@ -2831,6 +2831,35 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     assert_eq!(code, Some(0), "{screen}");
     assert!(screen.contains("App to uninstall"), "{screen}");
     assert_eq!(snapshot(&home.path), before);
+}
+
+#[test]
+fn mn_06_mn_07_mn_08_clean_asks_and_reports_inside_the_menu() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(PLAIN_JUNK_RULE);
+    let junk = home.file("junk/a", 4096);
+
+    // Clean, the ticked list, then Enter: the default answer is no.
+    let Some((code, screen)) = onyx_pty(&home, "", &["j", "\r", "\r", "\r", "q"], &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("Clean all of the above?"), "{screen}");
+    assert!(exists(&junk), "Enter is no: {screen}");
+    assert!(restored(&screen), "{screen:?}");
+
+    // The same with `y`, then back from the result.
+    let keys = ["j", "\r", "\r", "y", "\r", "q"];
+    let (code, screen) = onyx_pty(&home, "", &keys, &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    let asked = screen.find("Clean all of the above?").expect(&screen);
+    let freed = screen.find("Freed").expect(&screen);
+    assert!(asked < freed, "{screen}");
+    assert!(!exists(&junk), "{screen}");
+    assert!(restored(&screen), "{screen:?}");
 }
 
 /// A signed fake release `v9.9.9` for `onyx update`, built with a test key, real `tar`,

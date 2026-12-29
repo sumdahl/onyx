@@ -151,3 +151,41 @@ pub(crate) fn cut(text: &str, width: usize) -> String {
     }
     out
 }
+
+/// MN-06: `text` in lines of at most `width` visible characters. Colours are kept; any
+/// other control code (a tool's own output may have some) is dropped.
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let mut out = String::new();
+        let mut seen = 0;
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                let mut code = String::from(c);
+                for c in chars.by_ref() {
+                    code.push(c);
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+                if code.starts_with("\x1b[") && code.ends_with('m') {
+                    out.push_str(&code);
+                }
+                continue;
+            }
+            let c = if c == '\t' { ' ' } else { c };
+            if c.is_control() {
+                continue;
+            }
+            if seen == width {
+                lines.push(std::mem::take(&mut out));
+                seen = 0;
+            }
+            out.push(c);
+            seen += 1;
+        }
+        lines.push(out);
+    }
+    lines
+}
