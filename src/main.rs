@@ -14,6 +14,7 @@ use onyx::fingerprint::{self, Verified};
 use onyx::install;
 use onyx::installer;
 use onyx::optimize;
+use onyx::pick;
 use onyx::processes;
 use onyx::purge;
 use onyx::rules::{Rule, RuleId};
@@ -222,6 +223,9 @@ struct CleanArgs {
     /// Leave these rules out.
     #[arg(long, num_args = 1.., value_name = "ID")]
     skip: Vec<String>,
+    /// Choose what to clean from a list first.
+    #[arg(long)]
+    pick: bool,
     /// Delete permanently, whatever each rule's default.
     #[arg(long, conflicts_with = "trash")]
     permanent: bool,
@@ -343,7 +347,14 @@ fn run_clean(
     args: &CleanArgs,
     startup: &Startup,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let rules = match clean::select(&startup.rules, &args.only, &args.skip) {
+    // CN-15: the list offers the opt-in rules too.
+    let every: Vec<String> = startup.rules.iter().map(|r| r.id.to_string()).collect();
+    let only = if args.pick && args.only.is_empty() {
+        &every
+    } else {
+        &args.only
+    };
+    let mut rules = match clean::select(&startup.rules, only, &args.skip) {
         Ok(rules) => rules,
         Err(unknown) => {
             // CN-02: a typo must not clean more than meant.
@@ -351,10 +362,49 @@ fn run_clean(
             return Ok(ExitCode::from(2));
         }
     };
+    if args.pick {
+        // CN-14
+        if cli.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!("onyx: --pick needs a terminal, and no --json; nothing changed");
+            return Ok(ExitCode::from(2));
+        }
+        let Some(picked) = pick::pick(|| pick_rows(&rules, args, startup))? else {
+            println!("Nothing changed.");
+            return Ok(ExitCode::SUCCESS);
+        };
+        rules.retain(|rule| picked.contains(&rule.id));
+    }
+    // CN-17: looked up again, as a program may have started since the list was drawn.
     let (rules, busy) = clean::leave_out_busy(rules, &processes::running());
     let preview = scan::survey(&rules, startup, args.mode())?;
     print_preview(cli, &preview, &busy)?;
     ask_and_act(cli, startup, &preview, &rules, args.fix_permissions)
+}
+
+/// CN-15: every rule with something to clean, measured now.
+fn pick_rows(
+    rules: &[Rule],
+    args: &CleanArgs,
+    startup: &Startup,
+) -> Result<Vec<pick::Row>, Box<dyn std::error::Error>> {
+    let running = processes::running();
+    let survey = scan::survey(rules, startup, args.mode())?;
+    Ok(survey
+        .report
+        .rules
+        .iter()
+        .filter(|report| report.bytes > 0 || !report.locked.is_empty())
+        .filter_map(|report| {
+            let rule = rules.iter().find(|rule| rule.id == report.id)?;
+            let named = args.only.contains(&rule.id.to_string());
+            Some(pick::Row::new(
+                rule,
+                report,
+                rule.in_use_by(&running),
+                named,
+            ))
+        })
+        .collect())
 }
 
 /// PG-01..PG-08: finds build folders under `purge_paths`, then goes on as `clean` does.

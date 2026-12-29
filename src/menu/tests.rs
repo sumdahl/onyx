@@ -41,7 +41,7 @@ fn mn_03_each_entry_runs_its_own_command() {
         args,
         [
             &["scan"][..],
-            &["clean"],
+            &["clean", "--pick"],
             &["purge"],
             &["installer"],
             &["uninstall"],
