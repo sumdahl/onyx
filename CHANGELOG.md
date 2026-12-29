@@ -6,6 +6,8 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 - Colour and a clearer layout on a terminal: headings, large sizes and failures stand out, details step back, and `scan`, previews, `status` and the `analyze` browser have bars. It uses your terminal's own 16 colours. Pipes, `NO_COLOR` and `TERM=dumb` get plain text; `--json` is unchanged. Spec: `specs/023-look.md`.
 - The menu groups its commands and shows how full your home folder's disk is.
