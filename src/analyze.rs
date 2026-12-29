@@ -85,6 +85,17 @@ impl std::error::Error for AnalyzeError {
     }
 }
 
+/// AN-25: why sizes here can add up to more than the disk has used.
+pub fn size_note(path: &Path) -> Option<&'static str> {
+    /// `BTRFS_SUPER_MAGIC`, from `linux/magic.h`.
+    const BTRFS: u64 = 0x9123_683e;
+    let stat = rustix::fs::statfs(path).ok()?;
+    // Its type differs between architectures; the magic is 32 bits on all of them.
+    #[allow(clippy::unnecessary_cast, clippy::cast_sign_loss)]
+    let magic = stat.f_type as u64 & 0xffff_ffff;
+    (magic == BTRFS).then_some("btrfs: sizes before compression")
+}
+
 /// Measures `root` with its children down to `depth` levels, largest first.
 pub fn measure(root: &Path, depth: usize) -> Result<Node, AnalyzeError> {
     let mut tree = walk(root, depth, &Progress::default())?;

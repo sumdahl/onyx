@@ -189,3 +189,20 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     }
     lines
 }
+
+/// AN-16: shortens `name` in the middle with `…` to fit `room` characters.
+// ponytail: counts chars, not terminal columns; wide (CJK) names may overflow a little.
+pub(crate) fn shorten(name: &str, room: usize) -> String {
+    let len = name.chars().count();
+    if len <= room {
+        return name.to_owned();
+    }
+    if room < 2 {
+        return "…".chars().take(room).collect();
+    }
+    let head = (room - 1) / 2;
+    let tail = room - 1 - head;
+    let start: String = name.chars().take(head).collect();
+    let end: String = name.chars().skip(len - tail).collect();
+    format!("{start}…{end}")
+}

@@ -103,17 +103,18 @@ impl Entry {
 }
 
 impl Entry {
+    /// MN-04: whether it has a full screen of its own, so there's nothing left to read
+    /// when it ends.
+    pub fn has_own_screen(self) -> bool {
+        matches!(self, Self::Analyze | Self::Status | Self::History)
+    }
+
     /// MN-06: whether its report is shown inside the menu. The others have a screen of
     /// their own, or start programs that ask on the terminal (sudo, package managers).
     pub fn stays_inside(self) -> bool {
         matches!(
             self,
-            Self::Scan
-                | Self::Clean
-                | Self::Purge
-                | Self::Installers
-                | Self::History
-                | Self::Restore
+            Self::Scan | Self::Clean | Self::Purge | Self::Installers | Self::Restore
         )
     }
 }

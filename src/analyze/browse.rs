@@ -141,6 +141,8 @@ pub struct Browser {
     rows: usize,
     /// AN-18, AN-19: marked entries, as they were when marked, in marking order.
     marks: Vec<Marked>,
+    /// AN-25
+    note: Option<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -167,6 +169,7 @@ impl Browser {
             help: false,
             rows: 10,
             marks: Vec::new(),
+            note: None,
         };
         browser.show(files);
         browser
@@ -174,6 +177,11 @@ impl Browser {
 
     pub fn path(&self) -> PathBuf {
         self.path_of(&self.view.trail)
+    }
+
+    /// AN-25: something to know about the sizes.
+    pub fn set_note(&mut self, note: Option<&'static str>) {
+        self.note = note;
     }
 
     pub fn set_rows(&mut self, rows: usize) {
@@ -423,60 +431,105 @@ impl Browser {
     /// AN-12, AN-16: the screen, `height` lines of at most `width` characters.
     pub fn lines(&self, width: usize, height: usize, colour: Colour) -> Vec<String> {
         let current = folder(&self.tree, &self.view.trail).unwrap_or(&self.tree);
-        let title = format!(
-            "{}  {}",
-            size(current).trim_start(),
-            self.path().to_string_lossy()
-        );
+        let roomy = is_roomy(height);
+        let rows = rows_in(height);
+        let total = size(current);
+        let title = format!("{}  {}", total.trim(), self.path().to_string_lossy());
         let mut lines = vec![colour.paint(Tone::Heading, &fit(&title, width))];
+        if roomy {
+            lines.push(self.summary(width, colour));
+            lines.push(String::new());
+        }
+        let above = lines.len();
         if self.help {
-            lines.extend(HELP.iter().map(|line| fit(line, width)));
+            lines.extend(HELP.iter().take(rows).map(|line| fit(line, width)));
         } else {
-            let rows = height.saturating_sub(2);
-            for (index, entry) in self
-                .view
-                .entries
-                .iter()
-                .enumerate()
-                .skip(self.view.top)
-                .take(rows)
-            {
-                let mark = if self.is_marked(entry) { '*' } else { ' ' };
-                // Reversed as a whole, so the chosen row has no colours of its own.
+            let shown = self.view.entries.iter().enumerate();
+            for (index, entry) in shown.skip(self.view.top).take(rows) {
                 let chosen = index == self.view.selected;
-                let colour = if chosen { Colour::Off } else { colour };
-                let row = row(entry, current.bytes, width.saturating_sub(1), colour);
-                let line = style::cut(&format!("{mark}{row}"), width);
-                lines.push(if chosen {
-                    format!("\x1b[7m{line}\x1b[0m")
+                let marker = if chosen {
+                    colour.paint(Tone::Chosen, "❯")
                 } else {
-                    line
-                });
+                    " ".to_owned()
+                };
+                let mark = if self.is_marked(entry) {
+                    colour.paint(Tone::Warn, "*")
+                } else {
+                    " ".to_owned()
+                };
+                let row = row(
+                    entry,
+                    current.bytes,
+                    width.saturating_sub(2),
+                    chosen,
+                    colour,
+                );
+                lines.push(style::cut(&format!("{marker}{mark}{row}"), width));
             }
             if self.view.entries.is_empty() {
                 lines.push("  (empty)".to_owned());
             }
         }
-        lines.truncate(height.saturating_sub(1));
-        while lines.len() < height.saturating_sub(1) {
+        lines.resize(above + rows, String::new());
+        if roomy {
             lines.push(String::new());
         }
+        let footer = if roomy {
+            KEYS.to_owned()
+        } else {
+            format!("{}  {KEYS}", self.state())
+        };
+        lines.push(colour.paint(Tone::Dim, &fit(&footer, width)));
+        lines
+    }
+
+    /// AN-12, AN-18: the order, and what's marked.
+    fn state(&self) -> String {
         let order = match self.order {
             Order::Size => "by size",
             Order::Name => "by name",
         };
-        let marked = if self.marks.is_empty() {
-            String::new()
-        } else {
-            let bytes: u64 = self.marks.iter().map(|mark| mark.bytes).sum();
-            format!("{} marked, {}  ·  ", self.marks.len(), human_size(bytes))
-        };
-        let footer = format!(
-            "{marked}{order}  ·  j/k move  l open  h up  space mark  d trash  ? help  q quit"
-        );
-        lines.push(colour.paint(Tone::Dim, &fit(&footer, width)));
-        lines
+        if self.marks.is_empty() {
+            return order.to_owned();
+        }
+        let bytes: u64 = self.marks.iter().map(|mark| mark.bytes).sum();
+        format!(
+            "{} marked, {}  ·  {order}",
+            self.marks.len(),
+            human_size(bytes)
+        )
     }
+
+    fn summary(&self, width: usize, colour: Colour) -> String {
+        let count = match self.view.entries.len() {
+            1 => "1 item".to_owned(),
+            count => format!("{count} items"),
+        };
+        let mut text = format!("{}  ·  {count}", self.state());
+        if let Some(note) = self.note {
+            text += &format!("  ·  {note}");
+        }
+        let tone = if self.marks.is_empty() {
+            Tone::Dim
+        } else {
+            Tone::Warn
+        };
+        colour.paint(tone, &fit(&text, width))
+    }
+}
+
+const KEYS: &str = "↑↓ move  Enter open  ← up  Space mark  d trash  s sort  ? help  q quit";
+
+/// Whether there's room for more than the title, the entries and the keys.
+fn is_roomy(height: usize) -> bool {
+    height >= 12
+}
+
+/// How many entries fit on a screen of `height` lines.
+pub(super) fn rows_in(height: usize) -> usize {
+    height
+        .saturating_sub(if is_roomy(height) { 5 } else { 2 })
+        .max(1)
 }
 
 const HELP: [&str; 11] = [
@@ -494,7 +547,7 @@ const HELP: [&str; 11] = [
 ];
 
 /// Size, share of the folder, a bar, and the name (AN-12), cut to `width`.
-fn row(entry: &Node, total: u64, width: usize, colour: Colour) -> String {
+fn row(entry: &Node, total: u64, width: usize, chosen: bool, colour: Colour) -> String {
     const BAR: usize = 12;
     let size = size(entry);
     let share = format!("{:>6}", share(entry.bytes, total));
@@ -506,39 +559,29 @@ fn row(entry: &Node, total: u64, width: usize, colour: Colour) -> String {
     );
     // A narrow terminal keeps the name and drops the bar.
     if width >= taken + BAR + 2 + 20 {
-        line.push_str(&colour.bar(Tone::Good, entry.bytes, total, BAR));
+        // An empty bar on every small entry is only noise.
+        line.push_str(&match style::filled(entry.bytes, total, BAR) {
+            0 => " ".repeat(BAR),
+            _ => colour.bar(Tone::Good, entry.bytes, total, BAR),
+        });
         line.push_str("  ");
         taken += BAR + 2;
     }
     let name = format!("{}{}", entry.name, suffix(entry.kind));
+    // AN-12: what's under 1 % steps back.
     let tone = match entry.kind {
+        _ if chosen => Tone::Chosen,
+        _ if entry.bytes < total / 100 => Tone::Dim,
         EntryKind::Dir => Tone::Strong,
         _ => Tone::Normal,
     };
-    line.push_str(&colour.paint(tone, &shorten(&name, width.saturating_sub(taken))));
+    line.push_str(&colour.paint(tone, &style::shorten(&name, width.saturating_sub(taken))));
     style::cut(&line, width)
 }
 
 /// AN-16: cuts `text` to `width` characters.
 fn fit(text: &str, width: usize) -> String {
     text.chars().take(width).collect()
-}
-
-/// AN-16: shortens `name` in the middle with `…` to fit `room` characters.
-// ponytail: counts chars, not terminal columns; wide (CJK) names may overflow a little.
-fn shorten(name: &str, room: usize) -> String {
-    let len = name.chars().count();
-    if len <= room {
-        return name.to_owned();
-    }
-    if room < 2 {
-        return "…".chars().take(room).collect();
-    }
-    let head = (room - 1) / 2;
-    let tail = room - 1 - head;
-    let start: String = name.chars().take(head).collect();
-    let end: String = name.chars().skip(len - tail).collect();
-    format!("{start}…{end}")
 }
 
 /// The folder `trail` names under `tree`. Children are in name order (`walk`).

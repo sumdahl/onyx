@@ -184,7 +184,7 @@ fn an_12_an_16_the_screen_fits_and_marks_the_selection() {
     let lines = browser.lines(60, 3, Colour::Off);
     assert_eq!(lines.len(), 3);
     assert!(lines[0].contains("/r"), "{lines:?}");
-    assert!(lines[1].starts_with("\x1b[7m"), "{lines:?}");
+    assert!(lines[1].starts_with('❯'), "{lines:?}");
     assert!(lines[1].contains("big/"), "{lines:?}");
     assert!(lines[1].contains("60.0%"), "{lines:?}");
     assert!(lines[1].contains("━━━━━━━─────"), "{lines:?}");
@@ -198,8 +198,7 @@ fn an_12_an_16_the_screen_fits_and_marks_the_selection() {
     );
     for width in [20, 40, 60] {
         for line in browser.lines(width, 3, Colour::Off) {
-            let visible = line.replace("\x1b[7m", "").replace("\x1b[0m", "");
-            assert!(visible.chars().count() <= width, "{line:?}");
+            assert!(line.chars().count() <= width, "{line:?}");
         }
     }
     let narrow = browser.lines(36, 3, Colour::Off);
@@ -208,11 +207,29 @@ fn an_12_an_16_the_screen_fits_and_marks_the_selection() {
 }
 
 #[test]
-fn an_16_long_names_are_shortened_in_the_middle() {
-    assert_eq!(shorten("abcdefghij", 7), "abc…hij");
-    assert_eq!(shorten("abc", 7), "abc");
-    assert_eq!(shorten("abcdef", 1), "…");
-    assert_eq!(shorten("abcdef", 0), "");
+fn an_12_an_25_a_tall_screen_has_a_summary_and_small_entries_step_back() {
+    let tree = folder_node(
+        "/r",
+        100_000,
+        vec![
+            folder_node("big", 99_500, Vec::new()),
+            folder_node("tiny", 500, Vec::new()),
+        ],
+    );
+    let mut browser = Browser::new(PathBuf::from("/r"), tree, Vec::new());
+    browser.set_note(Some("btrfs: sizes before compression"));
+    browser.set_rows(rows_in(24));
+    let lines = browser.lines(80, 24, Colour::Off);
+    assert_eq!(lines.len(), 24);
+    assert_eq!(
+        lines[1],
+        "by size  ·  2 items  ·  btrfs: sizes before compression"
+    );
+    assert!(lines[3].contains("big/") && lines[3].contains('━'));
+    assert!(!lines[4].contains('─'), "no empty bar: {}", lines[4]);
+    assert!(lines[23].ends_with("q quit"), "the keys fit: {}", lines[23]);
+    let coloured = browser.lines(80, 24, Colour::On);
+    assert!(coloured[4].contains("\x1b[2mtiny/"), "{:?}", coloured[4]);
 }
 
 /// A browser over a real temp folder, so marks can record real candidates.

@@ -36,3 +36,11 @@ fn mn_06_wrapping_keeps_colours_and_drops_other_control_codes() {
     );
     assert_eq!(wrap("a\x1b[2Jb\x07\r\tc", 20), ["ab c"]);
 }
+
+#[test]
+fn an_16_long_names_are_shortened_in_the_middle() {
+    assert_eq!(shorten("abcdefghij", 7), "abc…hij");
+    assert_eq!(shorten("abc", 7), "abc");
+    assert_eq!(shorten("abcdef", 1), "…");
+    assert_eq!(shorten("abcdef", 0), "");
+}
