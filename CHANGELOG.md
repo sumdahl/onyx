@@ -6,6 +6,9 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Fixed
+- `onyx history` counted what `onyx system` freed once per command, so a pacman cache cleanup showed twice. Each command is now logged with what it freed itself. Entries already in the log stay as they are.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

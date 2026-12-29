@@ -62,7 +62,7 @@ Prefix: SY
 
 ### Reporting
 - **SY-10** The result lists, per task, the commands run, their exit status, and the bytes freed, then the total. The exit code is 0 when every command succeeded, 3 when any failed (P-13). `--json` prints the preview and the result as in CN-04.
-- **SY-11** Every command run through `sudo` is in the operation log (SD-15) as a command entry: its full command line, exit status and bytes freed. A log that can't be opened stops the run before the first command (fail closed).
+- **SY-11** Every command run through `sudo` is in the operation log (SD-15) as a command entry: its full command line, exit status and the bytes that command itself freed, so a task with several commands is counted once. A log that can't be opened stops the run before the first command (fail closed).
 
 ## Test strategy
 

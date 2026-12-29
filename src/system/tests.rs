@@ -308,3 +308,47 @@ fn sy_03_sy_13_now_would_free_and_the_total_are_shown() {
     assert_eq!(json["tasks"][1]["estimate"], true);
     assert!(json["tasks"][2]["would_free"].is_null());
 }
+
+#[test]
+fn sy_11_each_command_is_logged_with_what_it_freed_itself() {
+    let dir = TempDir::new().unwrap();
+    let bin = dir.path().join("bin");
+    all_tools(&bin);
+    let cache = dir.path().join("var/cache/pacman/pkg");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("-rk2"), vec![1; 64 * 1024]).unwrap();
+    fs::write(cache.join("-ruk0"), vec![1; 32 * 1024]).unwrap();
+    // Each run empties the file named like its argument.
+    let empty = format!(": > \"{}/$1\"", cache.display());
+    script(&bin, "paccache", &empty);
+    let log_file = dir.path().join("operations.log");
+    let ctx = crate::safe_delete::Context {
+        home: dir.path().to_owned(),
+        data_home: dir.path().to_owned(),
+        xdg_dirs: Vec::new(),
+        whitelist: Vec::new(),
+        oplog: Some(log_file.clone()),
+        euid: rustix::process::geteuid(),
+    };
+    let tasks = select(
+        detect(std::slice::from_ref(&bin)).active,
+        &["pacman-cache".into()],
+        &[],
+    )
+    .unwrap();
+    let mut log = CommandLog::open(&ctx).unwrap();
+    let result = act(&bin.join("sudo"), &tasks, dir.path(), &[bin], &mut log).unwrap();
+
+    assert_eq!(result.freed, 96 * 1024);
+    let logged: Vec<u64> = fs::read_to_string(log_file)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .map(|entry| entry["bytes"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        logged,
+        [64 * 1024, 32 * 1024],
+        "their sum is what was freed"
+    );
+}
