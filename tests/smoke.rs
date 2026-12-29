@@ -600,6 +600,62 @@ fn cn_02_only_and_skip_narrow_the_run_and_unknown_ids_are_usage_errors() {
     assert!(!exists(&a));
 }
 
+/// A running program called `name`, whose stdin keeps it open.
+fn busy_program(home: &Home, name: &str) -> std::process::Child {
+    let busy = home.path.join(name);
+    // `sh` blocked on a builtin; a multicall `sleep` would exit under an unknown name.
+    fs::copy("/bin/sh", &busy).unwrap();
+    let program = spawn_fresh_copy(
+        Command::new(&busy)
+            .args(["-c", "read line"])
+            .stdin(Stdio::piped()),
+    );
+    // Until it has exec'd, /proc still shows the test binary.
+    let comm = format!("/proc/{}/comm", program.id());
+    while !fs::read_to_string(&comm).is_ok_and(|c| c.trim_end() == name) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    program
+}
+
+#[test]
+fn sc_11_scan_splits_off_what_a_running_program_holds() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(&format!(
+        "{}{}",
+        PLAIN_JUNK_RULE,
+        JUNK_RULE
+            .replace("\"junk\"", "\"held\"")
+            .replace("~/junk/*", "~/held/*")
+            .replace("paths = [", "processes = [\"onyx-scan-busy\"]\npaths = [")
+    ));
+    home.file("junk/a", 4096);
+    home.file("held/a", 64 * 1024);
+    let mut program = busy_program(&home, "onyx-scan-busy");
+    let text = stdout(&home.onyx(&["scan"], &[]));
+    let (_, json) = home.scan_json();
+    program.kill().unwrap();
+    program.wait().unwrap();
+
+    assert!(text.contains("(onyx-scan-busy is running)"), "{text}");
+    assert!(
+        text.contains("Total: 4.0 KiB can be freed with `onyx clean`."),
+        "{text}"
+    );
+    assert!(
+        text.contains("64.0 KiB more after closing onyx-scan-busy."),
+        "{text}"
+    );
+    assert!(!text.contains("junk-tool clean"), "it wouldn't run: {text}");
+    assert_eq!(rule(&json, "held")["in_use_by"], "onyx-scan-busy");
+    assert!(rule(&json, "junk").get("in_use_by").is_none());
+    assert_eq!(json["in_use"], 64 * 1024);
+    assert_eq!(json["total"], 68 * 1024);
+}
+
 #[test]
 fn cn_03_rules_whose_programs_are_running_are_left_out() {
     if is_root() {
@@ -610,15 +666,7 @@ fn cn_03_rules_whose_programs_are_running_are_left_out() {
         &PLAIN_JUNK_RULE.replace("paths = [", "processes = [\"onyx-busy-test\"]\npaths = ["),
     );
     let a = home.file("junk/a", 4096);
-    let busy = home.path.join("onyx-busy-test");
-    // `sh` blocked on a builtin; a multicall `sleep` would exit under an unknown name.
-    fs::copy("/bin/sh", &busy).unwrap();
-    let mut program = spawn_fresh_copy(Command::new(&busy).args(["-c", "read line"]));
-    // Until it has exec'd, /proc still shows the test binary.
-    let comm = format!("/proc/{}/comm", program.id());
-    while !fs::read_to_string(&comm).is_ok_and(|c| c.trim_end() == "onyx-busy-test") {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    let mut program = busy_program(&home, "onyx-busy-test");
 
     let out = home.clean(&["--yes"]);
     program.kill().unwrap();

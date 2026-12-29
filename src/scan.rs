@@ -1,12 +1,13 @@
 //! `onyx scan` (specs/005-scan.md): what could be freed, measured by a safe-delete dry run.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::processes;
 use crate::rules::{self, Category, Findings, Match, Rule, RuleId, SkipReason};
 use crate::safe_delete::{
     self, Candidate, Context, Execution, Mode, Outcome, Permissions, Plan, PlanRefused, Privilege,
@@ -20,6 +21,8 @@ mod tests;
 #[derive(Debug, Serialize)]
 pub struct ScanReport {
     pub total: u64,
+    /// SC-11: the part of `total` that `clean` leaves out while its programs run.
+    pub in_use: u64,
     /// P-12: some directory couldn't be read, so sizes may be higher.
     pub partial: bool,
     pub rules: Vec<RuleReport>,
@@ -42,6 +45,9 @@ pub struct RuleReport {
     pub items: Vec<Item>,
     /// LF-06: folders the user owns but can't read; their contents weren't measured.
     pub locked: Vec<String>,
+    /// SC-11: the running program that keeps `clean` from this rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_use_by: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,10 +87,10 @@ pub fn scan(startup: &Startup) -> Result<ScanReport, PlanRefused> {
         .filter(|rule| !rule.opt_in)
         .cloned()
         .collect();
-    survey(&rules, startup, None).map(|survey| ScanReport {
-        freed_by: Some("onyx clean"),
-        ..survey.report
-    })
+    let mut report = survey(&rules, startup, None)?.report;
+    report.mark_in_use(&rules, &processes::running());
+    report.freed_by = Some("onyx clean");
+    Ok(report)
 }
 
 /// Matches `rules` and measures them with a safe-delete dry run. `mode` overrides every
@@ -146,6 +152,7 @@ pub fn measure_findings(
         .any(|item| item.outcome == "failed");
     let report = ScanReport {
         total: reports.iter().map(|rule| rule.bytes).sum(),
+        in_use: 0,
         partial: unreadable || failed,
         rules: reports,
         skipped: findings
@@ -223,6 +230,7 @@ impl RuleReport {
             clean_with: rule.clean_with.clone(),
             items: Vec::new(),
             locked: Vec::new(),
+            in_use_by: None,
         }
     }
 
@@ -316,6 +324,10 @@ impl RuleReport {
         if let Some(tool) = self.clean_with.first() {
             notes.push(colour.paint(Tone::Dim, &format!("via {tool}")));
         }
+        // SC-11
+        if let Some(program) = &self.in_use_by {
+            notes.push(colour.paint(Tone::Warn, &format!("({program} is running)")));
+        }
         // CN-04: say when items go to the trash rather than being deleted.
         if self.mode == Mode::Trash {
             notes.push(colour.paint(Tone::Dim, "(to trash)"));
@@ -370,22 +382,58 @@ impl fmt::Display for ScanReport {
         }
         self.write_commands(f, colour)?;
         self.write_warnings(f, colour)?;
-        let total = colour.paint(Tone::Large, &human_size(self.total));
+        let now = self.total.saturating_sub(self.in_use);
+        let total = colour.paint(Tone::Large, &human_size(now));
         let label = colour.paint(Tone::Strong, "Total:");
         match self.freed_by {
-            Some(command) => writeln!(f, "{label} {total} can be freed with `{command}`."),
-            None => writeln!(f, "{label} {total}."),
+            Some(command) => writeln!(f, "{label} {total} can be freed with `{command}`.")?,
+            None => writeln!(f, "{label} {total}.")?,
         }
+        self.write_in_use(f, colour)
     }
 }
 
 impl ScanReport {
+    /// SC-11
+    fn mark_in_use(&mut self, rules: &[Rule], running: &HashSet<String>) {
+        for report in &mut self.rules {
+            report.in_use_by = rules
+                .iter()
+                .find(|rule| rule.id == report.id)
+                .and_then(|rule| rule.in_use_by(running))
+                .map(str::to_owned);
+            if report.in_use_by.is_some() {
+                self.in_use += report.bytes;
+            }
+        }
+    }
+
+    /// SC-11: what closing programs would add.
+    fn write_in_use(&self, f: &mut fmt::Formatter<'_>, colour: Colour) -> fmt::Result {
+        if self.in_use == 0 {
+            return Ok(());
+        }
+        let programs: BTreeSet<&str> = self
+            .rules
+            .iter()
+            .filter(|rule| rule.bytes > 0)
+            .filter_map(|rule| rule.in_use_by.as_deref())
+            .collect();
+        let programs: Vec<&str> = programs.into_iter().collect();
+        let text = format!(
+            "{} more after closing {}.",
+            human_size(self.in_use),
+            programs.join(", ")
+        );
+        writeln!(f, "{}", colour.paint(Tone::Warn, &text))
+    }
+
     /// SC-05, CN-04, LK-05: every cleanup command in full.
     fn write_commands(&self, f: &mut fmt::Formatter<'_>, colour: Colour) -> fmt::Result {
         let mut commands = self
             .rules
             .iter()
-            .filter(|rule| !rule.clean_with.is_empty())
+            .filter(|rule| !rule.clean_with.is_empty() && rule.in_use_by.is_none())
             .peekable();
         if commands.peek().is_none() {
             return Ok(());

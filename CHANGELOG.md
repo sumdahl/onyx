@@ -6,6 +6,9 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Changed
+- `onyx scan`'s total is what `onyx clean` can free right now. Caches of running programs are still listed, with the program's name, and a second line says how much closing them would add. `--json` has `in_use` and, per rule, `in_use_by`; `total` is unchanged.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

@@ -295,6 +295,14 @@ pub fn find(rules: &[Rule], dirs: &Dirs, search_path: &[PathBuf]) -> Findings {
 }
 
 impl Rule {
+    /// CN-03, SC-11: the running program that owns this rule's data, if any.
+    pub fn in_use_by(&self, running: &HashSet<String>) -> Option<&str> {
+        self.processes
+            .iter()
+            .find(|program| running.contains(*program))
+            .map(String::as_str)
+    }
+
     /// RE-08: no `requires`, or at least one of them is installed.
     fn applies(&self, home: &Path, search_path: &[PathBuf]) -> bool {
         self.requires.is_empty()

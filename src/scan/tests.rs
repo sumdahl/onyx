@@ -24,6 +24,7 @@ fn sc_04_sizes_use_binary_units_with_one_decimal() {
 fn sc_02_failed_items_are_counted_on_the_rule_line() {
     let report = ScanReport {
         total: 0,
+        in_use: 0,
         partial: true,
         rules: vec![RuleReport {
             id: RuleId::try_from("x".to_owned()).unwrap(),
@@ -40,6 +41,7 @@ fn sc_02_failed_items_are_counted_on_the_rule_line() {
                 partial: false,
             }],
             locked: Vec::new(),
+            in_use_by: None,
         }],
         skipped: Vec::new(),
         inactive: Vec::new(),
@@ -60,6 +62,7 @@ fn sc_05_lf_06_one_is_singular_and_only_scan_names_a_command() {
     let report = |inactive: usize, freed_by| {
         ScanReport {
             total: 0,
+            in_use: 0,
             partial: false,
             rules: Vec::new(),
             skipped: Vec::new(),
@@ -96,9 +99,11 @@ fn lk_01_lk_04_lk_05_a_report_is_plain_or_coloured_and_lists_commands_below() {
         clean_with: clean_with.iter().map(|word| (*word).to_owned()).collect(),
         items: Vec::new(),
         locked: Vec::new(),
+        in_use_by: None,
     };
     let report = ScanReport {
         total: 3 << 30,
+        in_use: 0,
         partial: false,
         rules: vec![
             rule("big cache", 2 << 30, &["npm", "cache", "clean", "--force"]),

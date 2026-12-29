@@ -47,19 +47,17 @@ pub fn leave_out_busy(rules: Vec<Rule>, running: &HashSet<String>) -> (Vec<Rule>
     let mut busy = Vec::new();
     let free = rules
         .into_iter()
-        .filter(
-            |rule| match rule.processes.iter().find(|p| running.contains(*p)) {
-                Some(program) => {
-                    busy.push(Busy {
-                        rule: rule.id.clone(),
-                        name: rule.name.clone(),
-                        program: program.clone(),
-                    });
-                    false
-                }
-                None => true,
-            },
-        )
+        .filter(|rule| match rule.in_use_by(running) {
+            Some(program) => {
+                busy.push(Busy {
+                    rule: rule.id.clone(),
+                    name: rule.name.clone(),
+                    program: program.to_owned(),
+                });
+                false
+            }
+            None => true,
+        })
         .collect();
     (free, busy)
 }
