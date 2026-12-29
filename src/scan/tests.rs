@@ -72,7 +72,7 @@ fn sc_05_lf_06_one_is_singular_and_only_scan_names_a_command() {
     };
     let one = report(1, Some("onyx clean"));
     assert!(
-        one.contains("1 rule inactive: its tool isn't installed or has no version set."),
+        one.contains("1 rule inactive: its tool isn't installed"),
         "{one}"
     );
     assert!(
@@ -83,4 +83,45 @@ fn sc_05_lf_06_one_is_singular_and_only_scan_names_a_command() {
     assert!(two.contains("2 rules inactive: their tools"), "{two}");
     assert!(two.contains("Total: 0 B.\n"), "{two}");
     assert!(!two.contains("can be freed with"), "{two}");
+}
+
+#[test]
+fn lk_01_lk_04_lk_05_a_report_is_plain_or_coloured_and_lists_commands_below() {
+    let rule = |name: &str, bytes, clean_with: &[&str]| RuleReport {
+        id: RuleId::try_from("x".to_owned()).unwrap(),
+        name: name.to_owned(),
+        category: Category::DevTools,
+        mode: Mode::Permanent,
+        bytes,
+        clean_with: clean_with.iter().map(|word| (*word).to_owned()).collect(),
+        items: Vec::new(),
+        locked: Vec::new(),
+    };
+    let report = ScanReport {
+        total: 3 << 30,
+        partial: false,
+        rules: vec![
+            rule("big cache", 2 << 30, &["npm", "cache", "clean", "--force"]),
+            rule("half as big", 1 << 30, &[]),
+        ],
+        skipped: Vec::new(),
+        inactive: Vec::new(),
+        freed_by: None,
+    };
+
+    let plain = Colour::Off.show(&report);
+    assert!(!plain.contains('\x1b') && !plain.contains('━'), "{plain}");
+    let table = plain.find("via npm").unwrap();
+    let command = plain.find("npm cache clean --force").unwrap();
+    assert!(table < command, "{plain}");
+
+    let coloured = Colour::On.show(&report);
+    assert!(coloured.contains(&"━".repeat(12)), "{coloured}");
+    assert!(
+        coloured.contains(&format!("{}\x1b[0m", "━".repeat(6))),
+        "{coloured}"
+    );
+    for line in coloured.lines() {
+        assert_eq!(crate::style::cut(line, 80), line, "wraps at 80 columns");
+    }
 }

@@ -18,7 +18,7 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
 ```text
 <banner>
 
-> Scan        what could be freed (changes nothing)
+❯ Scan        what could be freed (changes nothing)
   Clean       caches and other regenerable data
   Purge       build folders of your projects
   Installers  old installers in Downloads and Desktop
@@ -36,7 +36,7 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
 ## Requirements
 
 - **MN-01** A bare `onyx`, with stdin and stdout both terminals and no `--json`, opens the menu. Otherwise a bare `onyx` is `onyx scan`, as before. This replaces BN-02's "bare `onyx` run" with "the menu".
-- **MN-02** The menu is drawn full screen with onyx's terminal code: raw mode, the alternate screen, redrawn to fit, and the terminal always restored (AN-15, AN-16). `j`/`k` and the arrow keys move, Enter runs, `q`, Esc and Ctrl-C quit with exit 0.
+- **MN-02** The menu is drawn full screen, laid out as LK-08 says, with onyx's terminal code: raw mode, the alternate screen, redrawn to fit, and the terminal always restored (AN-15, AN-16). `j`/`k` and the arrow keys move, Enter runs, `q`, Esc and Ctrl-C quit with exit 0.
 - **MN-03** Running an entry leaves the full screen first, then runs exactly `onyx <command>` with the global flags the menu was started with (`--dry-run`, `--live`, `--yes`), through the same code as the command line: the same preview, dry run and question. `Uninstall` first asks for the app's name on a normal line; an empty name goes back to the menu, and a bad one gets UN-01's error. `Analyze` opens the browser on `~`; `Status` opens `status --watch`.
 - **MN-04** After the command ends, onyx prints its exit code if it wasn't 0 and waits for Enter, then shows the menu again. The menu's own exit code is 0.
 - **MN-05** The menu itself changes nothing and runs nothing until Enter.

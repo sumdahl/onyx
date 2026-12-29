@@ -28,6 +28,7 @@ Prefix: CN
 - **CN-01** With no flags, `clean` acts on every enabled, applicable rule with matches, as `scan` shows them.
 - **CN-02** `--only <id>…` limits the run to the named rules; `--skip <id>…` leaves the named rules out. An id that names no loaded rule is a usage error (exit 2), as a typo would otherwise clean more than meant.
 - **CN-03** A rule whose `processes` (P-08) include a running program is left out, and the preview names the rule and the program. Running programs are read from `/proc/*/comm`, `/proc/*/cmdline` and `/proc/*/exe` (the executable's base name). `exe` gives the real name of a program started through a symlink or under another name.
+
 - **CN-13** A rule with `opt_in = true` is left out of `scan` and of a plain `clean`. Only naming it with `--only` cleans it.
 
 ### Preview and consent
@@ -37,7 +38,7 @@ Prefix: CN
 - **CN-07** `--dry-run` (or a dry run from the config or `ONYX_DRY_RUN`, with the CL-06 notice) prints the preview and stops, changing nothing.
 
 ### Acting
-- **CN-08** A rule with `clean_with` runs that command, with no shell, `$PATH` limited to its absolute entries (SC-10), stdin closed, `$HOME` as its working folder (#84), and its output shown. onyx never also deletes that rule's files. If the command fails (non-zero exit, or it can't start), the rule is reported as failed and its files are left alone (P-02). Its freed size is measured as the rule's size before minus after.
+- **CN-08** A rule with `clean_with` runs that command, with no shell, `$PATH` limited to its absolute entries (SC-10), stdin closed, `$HOME` as its working folder (#84), and its output shown if it fails (LK-06). onyx never also deletes that rule's files. If the command fails (non-zero exit, or it can't start), the rule is reported as failed and its files are left alone (P-02). Its freed size is measured as the rule's size before minus after.
 - **CN-09** Owning-tool commands run first. Every other rule's candidates go through one live safe-delete plan per mode, with the identity recorded by the preview's scan, so anything that changed since the preview is skipped (SD-08, SD-10).
 - **CN-10** `--permanent` and `--trash` override the mode of every rule in the run (000 Decisions). They conflict with each other (exit 2).
 

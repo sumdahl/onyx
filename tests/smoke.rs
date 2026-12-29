@@ -778,6 +778,32 @@ fn cn_08_a_failing_tool_is_reported_and_its_files_are_left_alone() {
 }
 
 #[test]
+fn lk_06_a_tools_output_shows_only_when_it_fails() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let run = |exit: i32| {
+        let home = Home::new();
+        home.rules(TOOL_RULE);
+        home.file("tooled/x", 4096);
+        let bin = home.path.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let tool = bin.join("fake-clean");
+        fs::write(&tool, format!("#!/bin/sh\necho chatter\nexit {exit}\n")).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        home.onyx(&["clean", "--yes"], &[("PATH", bin.to_str().unwrap())])
+    };
+    let fine = run(0);
+    assert!(stderr(&fine).contains("Running `fake-clean --all`"));
+    assert!(!stderr(&fine).contains("chatter"), "{}", stderr(&fine));
+    let failed = run(1);
+    assert!(stderr(&failed).contains("chatter"), "{}", stderr(&failed));
+    let text = stdout(&failed);
+    assert!(text.contains("✗ Tool-cleaned cache"), "LK-07: {text}");
+    assert!(text.contains("Not finished: Tool-cleaned cache."), "{text}");
+}
+
+#[test]
 fn re_08_a_mise_shim_with_no_version_set_is_not_an_installed_tool() {
     if is_root() {
         return eprintln!("skipped: onyx refuses root (CL-07)");
@@ -1584,7 +1610,7 @@ fn st_15_st_16_st_17_st_19_watch_refreshes_pauses_and_restores_the_terminal() {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
-    assert!(screen.contains("\nMemory"), "{screen}");
+    assert!(screen.contains("Memory"), "{screen}");
     assert!(screen.contains("every 1s"), "{screen}");
     assert!(screen.contains("paused"), "{screen}");
     assert!(restored(&screen), "{screen:?}");
@@ -2663,7 +2689,7 @@ fn mn_01_mn_02_the_menu_opens_on_a_terminal_and_q_restores_it() {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
-    assert!(screen.contains("> Clean"), "j moved to Clean: {screen}");
+    assert!(screen.contains("❯ Clean"), "j moved to Clean: {screen}");
     assert!(screen.contains("Enter run"), "{screen}");
     assert!(restored(&screen), "{screen:?}");
     assert_eq!(snapshot(&home.path), before, "MN-05");

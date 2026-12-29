@@ -56,25 +56,40 @@ fn mn_03_each_entry_runs_its_own_command() {
 }
 
 #[test]
-fn mn_02_the_screen_fits_and_marks_the_choice() {
-    let banner = ["ART", "tagline"];
-    let lines = lines(&banner, 1, 80, 30);
-    assert_eq!(lines[0], "ART");
-    let clean = lines
-        .iter()
-        .position(|line| line.contains("Clean"))
-        .unwrap();
-    assert!(lines[clean].starts_with("> Clean"), "{lines:?}");
-    assert!(lines[clean - 1].starts_with("  Scan"), "{lines:?}");
-    assert!(lines.last().unwrap().contains("Enter run"));
+fn mn_02_lk_08_the_screen_fits_and_marks_the_choice() {
+    let view = |colour| View {
+        banner: &["ART", "tagline"],
+        disk: Some(Disk { used: 82, free: 18 }),
+        selected: 1,
+        colour,
+    };
+    let row = |lines: &[String], what: &str| lines.iter().position(|l| l.contains(what)).unwrap();
 
-    let small = super::lines(&banner, 0, 30, 14);
+    let tall = view(Colour::Off).lines(80, 30);
+    assert_eq!(tall[0], "ART");
     assert!(
-        !small.contains(&"ART".to_owned()),
-        "no room for the banner: {small:?}"
+        tall[row(&tall, "Home disk")].contains("82% used"),
+        "{tall:?}"
     );
     assert!(
-        small.iter().all(|line| line.chars().count() <= 30),
-        "{small:?}"
+        tall[row(&tall, "Clean")].starts_with("  ❯ Clean"),
+        "{tall:?}"
     );
+    assert!(tall[row(&tall, "Scan")].starts_with("    Scan"), "{tall:?}");
+    assert_eq!(tall[row(&tall, "Analyze") - 1], "", "a gap between groups");
+    assert!(tall.last().unwrap().contains("Enter run"));
+    assert!(!tall.concat().contains('\x1b'), "LK-01");
+
+    let shorter = view(Colour::Off).lines(80, 18);
+    assert_eq!(shorter[0], "ART", "the gaps go first");
+    assert!(shorter.len() <= 18, "{shorter:?}");
+    let small = view(Colour::On).lines(30, 15);
+    assert!(
+        !small.concat().contains("ART"),
+        "then the banner: {small:?}"
+    );
+    assert!(small.len() <= 15, "{small:?}");
+    for line in &small {
+        assert_eq!(&style::cut(line, 30), line, "too wide");
+    }
 }
