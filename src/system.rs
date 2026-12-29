@@ -419,20 +419,22 @@ pub fn act(
 ) -> std::io::Result<SystemResult> {
     let mut results = Vec::new();
     for task in selected {
-        let before = size(task.id, root);
+        let start = size(task.id, root);
+        let mut before = start;
         let mut commands = Vec::new();
         for run in &task.commands {
             let run = run.under(sudo);
             let exit = run_live(&run, search_path);
+            // SY-11: each command's own share, so the log's sum is what the task freed.
+            let after = size(task.id, root);
+            log.record(&run.words(), exit, before.saturating_sub(after))?;
+            before = after;
             commands.push((run, exit));
             if exit != Some(0) {
                 break;
             }
         }
-        let freed = before.saturating_sub(size(task.id, root));
-        for (run, exit) in &commands {
-            log.record(&run.words(), *exit, freed)?;
-        }
+        let freed = start.saturating_sub(before);
         results.push(TaskResult {
             id: task.id,
             name: task.id.name(),
