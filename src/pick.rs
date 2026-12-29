@@ -1,4 +1,4 @@
-//! The checklist of `onyx clean --pick` (specs/006-clean.md CN-14 to CN-17): which rules to
+//! The checklist of `onyx clean --pick` (specs/006-clean.md CN-14 to CN-18): which rules to
 //! clean. It only picks; the usual preview and question follow (P-14).
 
 use std::collections::HashMap;
@@ -11,8 +11,17 @@ use crate::scan::{RuleReport, columns, human_size, name_width};
 use crate::style::{self, Colour, Tone};
 use crate::terminal::Screen;
 
+pub mod memory;
 #[cfg(test)]
 mod tests;
+
+/// What the user chose.
+#[derive(Debug)]
+pub struct Picked {
+    pub ticked: Vec<RuleId>,
+    /// CN-18: left unticked by choice, so without the opt-in rules and those in use.
+    pub unticked: Vec<RuleId>,
+}
 
 /// CN-15
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,8 +43,8 @@ pub struct Row {
 }
 
 impl Row {
-    /// CN-15: ticked at first unless the rule is opt-in and wasn't `named` with `--only`.
-    pub fn new(rule: &Rule, report: &RuleReport, in_use_by: Option<&str>, named: bool) -> Self {
+    /// `ticked` is how the rule starts, if no program is using it.
+    pub fn new(rule: &Rule, report: &RuleReport, in_use_by: Option<&str>, ticked: bool) -> Self {
         Self {
             id: rule.id.clone(),
             name: rule.name.clone(),
@@ -43,8 +52,8 @@ impl Row {
             opt_in: rule.opt_in,
             state: match in_use_by {
                 Some(program) => State::InUse(program.to_owned()),
-                None if rule.opt_in && !named => State::Unticked,
-                None => State::Ticked,
+                None if ticked => State::Ticked,
+                None => State::Unticked,
             },
         }
     }
@@ -133,6 +142,18 @@ impl Picker {
         self.rows.iter().filter(|row| row.state == State::Ticked)
     }
 
+    fn picked(&self) -> Picked {
+        Picked {
+            ticked: self.ticked().map(|row| row.id.clone()).collect(),
+            unticked: self
+                .rows
+                .iter()
+                .filter(|row| row.state == State::Unticked && !row.opt_in)
+                .map(|row| row.id.clone())
+                .collect(),
+        }
+    }
+
     fn press(&mut self, key: Key) -> Effect {
         let last = self.rows.len().saturating_sub(1);
         match key {
@@ -213,10 +234,10 @@ impl Picker {
 }
 
 /// CN-14 to CN-17: shows the list until it's confirmed. `load` measures the rules. `None`
-/// when the user leaves; an empty list when there's nothing to pick from.
+/// when the user leaves; nothing ticked when there's nothing to pick from.
 pub fn pick(
     mut load: impl FnMut() -> Result<Vec<Row>, Box<dyn Error>>,
-) -> Result<Option<Vec<RuleId>>, Box<dyn Error>> {
+) -> Result<Option<Picked>, Box<dyn Error>> {
     let colour = Colour::on(&io::stdout());
     let screen = Screen::enter()?;
     let measuring = [colour.paint(Tone::Dim, "  Measuring…")];
@@ -224,7 +245,7 @@ pub fn pick(
     let mut picker = Picker::new(load()?);
     loop {
         if picker.rows.is_empty() {
-            return Ok(Some(Vec::new()));
+            return Ok(Some(picker.picked()));
         }
         let (width, height) = screen.size();
         screen.draw(&picker.lines(width, height, colour))?;
@@ -243,7 +264,7 @@ pub fn pick(
                 }
                 Effect::Cancel => return Ok(None),
                 Effect::Done => {
-                    return Ok(Some(picker.ticked().map(|row| row.id.clone()).collect()));
+                    return Ok(Some(picker.picked()));
                 }
             }
         }

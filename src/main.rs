@@ -262,6 +262,7 @@ impl Cli {
 }
 
 const PREVIEW: &str = "Preview. Nothing has changed yet:";
+const CLEAN_ALL: &str = "Clean all of the above?";
 
 /// MN-06: a report, on stdout or on the menu's page.
 fn say(cli: &Cli, text: &str) {
@@ -382,6 +383,7 @@ fn run_clean(
             return Ok(ExitCode::from(2));
         }
     };
+    let mut choice = None;
     if args.pick {
         // CN-14
         if cli.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
@@ -394,13 +396,37 @@ fn run_clean(
             }
             return Ok(ExitCode::SUCCESS);
         };
-        rules.retain(|rule| picked.contains(&rule.id));
+        rules.retain(|rule| picked.ticked.contains(&rule.id));
+        // CN-18: `--only` is a choice for this run alone.
+        choice = args.only.is_empty().then_some(picked);
     }
     // CN-17: looked up again, as a program may have started since the list was drawn.
     let (rules, busy) = clean::leave_out_busy(rules, &processes::running());
     let preview = scan::survey(&rules, startup, args.mode())?;
     print_preview(cli, &preview, &busy)?;
-    ask_and_act(cli, startup, &preview, &rules, args.fix_permissions)
+    // CN-07
+    if stop_for_dry_run(cli, startup) || preview.report.rules.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    // CN-05
+    if !go_ahead(cli, startup, CLEAN_ALL)? {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(choice) = choice {
+        // Best effort: forgetting it must not stop the cleaning.
+        if let Err(error) = pick::memory::save(&unticked_file(startup), &choice) {
+            warn(
+                cli,
+                &format!("onyx: can't remember what was ticked: {error}\n"),
+            );
+        }
+    }
+    act_on(cli, startup, &preview, &rules, args.fix_permissions)
+}
+
+/// CN-18
+fn unticked_file(startup: &Startup) -> PathBuf {
+    startup.env.dirs.state.join("onyx/unticked.json")
 }
 
 /// CN-15: every rule with something to clean, measured now.
@@ -410,6 +436,7 @@ fn pick_rows(
     startup: &Startup,
 ) -> Result<Vec<pick::Row>, Box<dyn std::error::Error>> {
     let running = processes::running();
+    let unticked = pick::memory::load(&unticked_file(startup));
     let survey = scan::survey(rules, startup, args.mode())?;
     Ok(survey
         .report
@@ -418,12 +445,13 @@ fn pick_rows(
         .filter(|report| report.bytes > 0 || !report.locked.is_empty())
         .filter_map(|report| {
             let rule = rules.iter().find(|rule| rule.id == report.id)?;
-            let named = args.only.contains(&rule.id.to_string());
+            let id = rule.id.to_string();
+            let ticked = args.only.contains(&id) || (!rule.opt_in && !unticked.contains(&id));
             Some(pick::Row::new(
                 rule,
                 report,
                 rule.in_use_by(&running),
-                named,
+                ticked,
             ))
         })
         .collect())
@@ -643,7 +671,7 @@ fn ask_and_act(
         return Ok(ExitCode::SUCCESS);
     }
     // CN-05
-    if !go_ahead(cli, startup, "Clean all of the above?")? {
+    if !go_ahead(cli, startup, CLEAN_ALL)? {
         return Ok(ExitCode::SUCCESS);
     }
     act_on(cli, startup, preview, rules, fix_permissions)
