@@ -6,6 +6,7 @@ use std::fmt;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +76,9 @@ pub struct Rule {
     /// Executables, any one of which on `$PATH` makes the rule apply (RE-08).
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Cleaned only when `--only` names it (CN-13).
+    #[serde(default)]
+    pub opt_in: bool,
 }
 
 /// The directories anchors resolve to (RE-07). Passed in, never read from the process.
@@ -254,7 +258,7 @@ pub fn find(rules: &[Rule], dirs: &Dirs, search_path: &[PathBuf]) -> Findings {
     let mut findings = Findings::default();
     let mut seen = HashSet::new();
     for rule in rules {
-        if !rule.applies(search_path) {
+        if !rule.applies(&dirs.home, search_path) {
             findings.inactive.push(rule.id.clone());
             continue;
         }
@@ -291,14 +295,45 @@ pub fn find(rules: &[Rule], dirs: &Dirs, search_path: &[PathBuf]) -> Findings {
 }
 
 impl Rule {
-    /// RE-08: no `requires`, or at least one of them is an executable on the search path.
-    fn applies(&self, search_path: &[PathBuf]) -> bool {
+    /// RE-08: no `requires`, or at least one of them is installed.
+    fn applies(&self, home: &Path, search_path: &[PathBuf]) -> bool {
         self.requires.is_empty()
             || self
                 .requires
                 .iter()
-                .any(|tool| find_tool(tool, search_path).is_some())
+                .any(|tool| is_installed(tool, home, search_path))
     }
+}
+
+/// RE-08: whether running `tool` would reach a real program. A mise shim exists for every
+/// tool mise ever installed; with no version set, it only prints an error.
+fn is_installed(tool: &str, home: &Path, search_path: &[PathBuf]) -> bool {
+    // A shim with no version set passes the call on to the same tool later in `$PATH`.
+    search_path.iter().any(|dir| {
+        find_tool(tool, std::slice::from_ref(dir)).is_some_and(|found| {
+            mise_behind(tool, &found).is_none_or(|mise| mise_has_version(&mise, tool, home))
+        })
+    })
+}
+
+/// The mise program, when `found` is one of its shims: a symlink to mise.
+fn mise_behind(tool: &str, found: &Path) -> Option<PathBuf> {
+    let target = std::fs::canonicalize(found).ok()?;
+    (tool != "mise" && target.file_name()? == "mise").then_some(target)
+}
+
+/// Asks mise, which only reads its config for this. In `$HOME`, where cleanup tools run
+/// (CN-08), and offline, so that a scan never fetches anything.
+fn mise_has_version(mise: &Path, tool: &str, home: &Path) -> bool {
+    Command::new(mise)
+        .args(["which", tool])
+        .current_dir(home)
+        .env("MISE_OFFLINE", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 /// The first executable named `tool` in the search path. A name with a `/` is never

@@ -12,15 +12,19 @@ onyx finds what is filling your disk (caches, build artifacts, old packages, ins
 
 ```text
 $ onyx scan
-Developer tools                               21.3 GiB
-  npm download cache                          21.0 GiB  via `npm cache clean --force`
-System (your files)                            1.2 GiB
-  Thumbnail cache                              1.2 GiB
+Developer tools                 21.0 GiB
+  npm download cache            21.0 GiB  via npm
 
-Total: 22.5 GiB can be freed with `onyx clean`.
+System (your files)              1.2 GiB
+  Thumbnail cache                1.2 GiB
+
+Runs these commands
+  npm cache clean --force
+
+Total: 22.2 GiB can be freed with `onyx clean`.
 ```
 
-`onyx scan --json` prints every path, its size, and anything skipped and why.
+On a terminal it's in colour, with bars; set `NO_COLOR=1` for plain text. `onyx scan --json` prints every path, its size, and anything skipped and why.
 
 `onyx clean` frees that space. It always shows the full preview first, asks once (default no), and then:
 
@@ -32,7 +36,8 @@ Total: 22.5 GiB can be freed with `onyx clean`.
 ```sh
 onyx clean --dry-run               # the preview only
 onyx clean --only npm-cache        # just one rule
-onyx clean --skip maven-repository # everything but one
+onyx clean --skip go-module-cache  # everything but one
+onyx clean --only maven-repository # opt-in: may hold your own local builds
 onyx clean --yes                   # no question (the preview is still printed)
 onyx clean --trash                 # move to the trash instead of deleting
 ```

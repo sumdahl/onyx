@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::{EntryKind, Node, share, size, suffix};
 use crate::safe_delete::Candidate;
 use crate::scan::human_size;
+use crate::style::{self, Colour, Tone};
 
 #[cfg(test)]
 mod tests;
@@ -416,16 +417,14 @@ impl Browser {
     }
 
     /// AN-12, AN-16: the screen, `height` lines of at most `width` characters.
-    pub fn lines(&self, width: usize, height: usize) -> Vec<String> {
+    pub fn lines(&self, width: usize, height: usize, colour: Colour) -> Vec<String> {
         let current = folder(&self.tree, &self.view.trail).unwrap_or(&self.tree);
-        let mut lines = vec![fit(
-            &format!(
-                "{}  {}",
-                size(current).trim_start(),
-                self.path().to_string_lossy()
-            ),
-            width,
-        )];
+        let title = format!(
+            "{}  {}",
+            size(current).trim_start(),
+            self.path().to_string_lossy()
+        );
+        let mut lines = vec![colour.paint(Tone::Heading, &fit(&title, width))];
         if self.help {
             lines.extend(HELP.iter().map(|line| fit(line, width)));
         } else {
@@ -439,14 +438,12 @@ impl Browser {
                 .take(rows)
             {
                 let mark = if self.is_marked(entry) { '*' } else { ' ' };
-                let line = fit(
-                    &format!(
-                        "{mark}{}",
-                        row(entry, current.bytes, width.saturating_sub(1))
-                    ),
-                    width,
-                );
-                lines.push(if index == self.view.selected {
+                // Reversed as a whole, so the chosen row has no colours of its own.
+                let chosen = index == self.view.selected;
+                let colour = if chosen { Colour::Off } else { colour };
+                let row = row(entry, current.bytes, width.saturating_sub(1), colour);
+                let line = style::cut(&format!("{mark}{row}"), width);
+                lines.push(if chosen {
                     format!("\x1b[7m{line}\x1b[0m")
                 } else {
                     line
@@ -470,12 +467,10 @@ impl Browser {
             let bytes: u64 = self.marks.iter().map(|mark| mark.bytes).sum();
             format!("{} marked, {}  ·  ", self.marks.len(), human_size(bytes))
         };
-        lines.push(fit(
-            &format!(
-                "{marked}{order}  ·  j/k move  l open  h up  space mark  d trash  ? help  q quit"
-            ),
-            width,
-        ));
+        let footer = format!(
+            "{marked}{order}  ·  j/k move  l open  h up  space mark  d trash  ? help  q quit"
+        );
+        lines.push(colour.paint(Tone::Dim, &fit(&footer, width)));
         lines
     }
 }
@@ -495,30 +490,29 @@ const HELP: [&str; 11] = [
 ];
 
 /// Size, share of the folder, a bar, and the name (AN-12), cut to `width`.
-fn row(entry: &Node, total: u64, width: usize) -> String {
-    const BAR: usize = 10;
-    let filled = if total == 0 {
-        0
-    } else {
-        // Rounds to the nearest bar step; `bytes <= total` keeps it within BAR.
-        usize::try_from(
-            (u128::from(entry.bytes) * BAR as u128 + u128::from(total) / 2) / u128::from(total),
-        )
-        .unwrap_or(BAR)
-        .min(BAR)
-    };
-    let mut prefix = format!("{}  {:>6}  ", size(entry), share(entry.bytes, total));
+fn row(entry: &Node, total: u64, width: usize, colour: Colour) -> String {
+    const BAR: usize = 12;
+    let size = size(entry);
+    let share = format!("{:>6}", share(entry.bytes, total));
+    let mut taken = size.chars().count() + share.chars().count() + 4;
+    let mut line = format!(
+        "{}  {}  ",
+        colour.paint(Tone::of_size(entry.bytes), &size),
+        colour.paint(Tone::Dim, &share)
+    );
     // A narrow terminal keeps the name and drops the bar.
-    if width >= prefix.chars().count() + BAR + 4 + 20 {
-        prefix.push_str(&format!(
-            "[{}{}]  ",
-            "#".repeat(filled),
-            " ".repeat(BAR - filled)
-        ));
+    if width >= taken + BAR + 2 + 20 {
+        line.push_str(&colour.bar(Tone::Good, entry.bytes, total, BAR));
+        line.push_str("  ");
+        taken += BAR + 2;
     }
     let name = format!("{}{}", entry.name, suffix(entry.kind));
-    let room = width.saturating_sub(prefix.chars().count());
-    fit(&format!("{prefix}{}", shorten(&name, room)), width)
+    let tone = match entry.kind {
+        EntryKind::Dir => Tone::Strong,
+        _ => Tone::Normal,
+    };
+    line.push_str(&colour.paint(tone, &shorten(&name, width.saturating_sub(taken))));
+    style::cut(&line, width)
 }
 
 /// AN-16: cuts `text` to `width` characters.

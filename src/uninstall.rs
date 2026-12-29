@@ -2,6 +2,7 @@
 //! built for this one run so it goes through `clean`'s whole path.
 
 use std::fmt;
+use std::str::FromStr;
 
 use crate::rules::{Category, Kind, Pattern, Rule, RuleId};
 
@@ -58,10 +59,10 @@ impl fmt::Display for NameError {
 
 impl std::error::Error for NameError {}
 
-impl TryFrom<&str> for AppName {
-    type Error = NameError;
+impl FromStr for AppName {
+    type Err = NameError;
 
-    fn try_from(name: &str) -> Result<Self, NameError> {
+    fn from_str(name: &str) -> Result<Self, NameError> {
         // UN-01: no `/`, `..` or glob character can reach a path.
         let valid = (1..=100).contains(&name.len())
             && !name.starts_with(['.', '-'])
@@ -190,6 +191,7 @@ pub fn rules(app: &AppName) -> Result<Vec<Rule>, String> {
                 clean_with: Vec::new(),
                 processes: vec![app.to_string()],
                 requires: Vec::new(),
+                opt_in: false,
             })
         })
         .collect()

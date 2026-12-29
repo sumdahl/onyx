@@ -36,7 +36,7 @@ fn st_03_memory_and_swap_come_from_meminfo() {
     assert_eq!(memory.swap_total, 2000 * 1024);
     assert_eq!(memory.swap_used, 500 * 1024);
     assert_eq!(
-        memory_line(&memory),
+        memory_line(&memory, Colour::Off),
         "  Memory   9.8 MiB of 15.6 MiB used (62.5%), 5.9 MiB available"
     );
     assert!(
@@ -128,10 +128,10 @@ fn st_05_a_child_that_isnt_reaped_is_a_zombie() {
 fn st_06_nearly_full_disks_point_at_analyze() {
     let full = Disk::from_counts("/data".to_owned(), "ext4".to_owned(), 4096, 100, 5, 5);
     let fine = Disk::from_counts("/".to_owned(), "ext4".to_owned(), 4096, 100, 50, 50);
-    assert!(disk_line(&full).contains("(nearly full: try `onyx analyze /data`)"));
-    assert!(!disk_line(&fine).contains("nearly full"));
+    assert!(disk_line(&full, Colour::Off).contains("(nearly full: try `onyx analyze /data`)"));
+    assert!(!disk_line(&fine, Colour::Off).contains("nearly full"));
     let dead = Disk::unavailable("/mnt/nfs".to_owned(), "nfs4".to_owned());
-    assert!(disk_line(&dead).contains("unavailable"));
+    assert!(disk_line(&dead, Colour::Off).contains("unavailable"));
 }
 
 fn write(path: &std::path::Path, text: &str) {

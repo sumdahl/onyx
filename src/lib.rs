@@ -19,6 +19,7 @@ pub mod safe_delete;
 pub mod scan;
 pub mod startup;
 pub mod status;
+pub mod style;
 pub mod system;
 mod terminal;
 pub mod uninstall;

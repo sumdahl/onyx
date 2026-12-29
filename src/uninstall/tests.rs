@@ -12,7 +12,7 @@ fn un_01_only_plain_names_are_accepted() {
         "Foo_2",
         &"a".repeat(100),
     ] {
-        assert!(AppName::try_from(good).is_ok(), "{good}");
+        assert!(good.parse::<AppName>().is_ok(), "{good}");
     }
     for bad in [
         "",
@@ -27,7 +27,7 @@ fn un_01_only_plain_names_are_accepted() {
         "é",
         &"a".repeat(101),
     ] {
-        assert_eq!(AppName::try_from(bad), Err(NameError::Invalid), "{bad:?}");
+        assert_eq!(bad.parse::<AppName>(), Err(NameError::Invalid), "{bad:?}");
     }
 }
 
@@ -42,7 +42,7 @@ fn un_03_shared_folder_names_are_refused() {
         "local",
     ] {
         assert_eq!(
-            AppName::try_from(shared),
+            shared.parse::<AppName>(),
             Err(NameError::Shared),
             "{shared}"
         );
@@ -51,7 +51,7 @@ fn un_03_shared_folder_names_are_refused() {
 
 #[test]
 fn un_02_un_05_one_rule_per_location_with_its_kind() {
-    let rules = rules(&AppName::try_from("foo").unwrap()).unwrap();
+    let rules = rules(&"foo".parse::<AppName>().unwrap()).unwrap();
     let got: Vec<(String, String, Kind)> = rules
         .iter()
         .map(|rule| {

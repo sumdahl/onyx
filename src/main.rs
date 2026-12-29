@@ -22,6 +22,7 @@ use onyx::safe_delete::{
 };
 use onyx::scan::{self, Survey};
 use onyx::startup::{self, Startup};
+use onyx::style::{Colour, Tone};
 use onyx::system;
 use onyx::uninstall::package::{self, PackagePreview};
 use onyx::uninstall::{self, AppName};
@@ -252,6 +253,13 @@ impl Cli {
     }
 }
 
+const PREVIEW: &str = "Preview. Nothing has changed yet:";
+
+/// LK-01
+fn colour() -> Colour {
+    Colour::on(&std::io::stdout())
+}
+
 fn main() -> ExitCode {
     // BN-02: the banner tops the main help on a terminal.
     let mut command = Cli::command();
@@ -323,7 +331,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             if cli.json {
                 println!("{}", serde_json::to_string(&status)?);
             } else {
-                print!("{status}");
+                print!("{}", colour().show(&status));
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -439,7 +447,7 @@ fn run_uninstall(
     args: &UninstallArgs,
     startup: &Startup,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let app = match AppName::try_from(args.app.as_str()) {
+    let app = match args.app.parse::<AppName>() {
         Ok(app) => app,
         Err(why) => {
             eprintln!("onyx: {why}; nothing changed");
@@ -509,11 +517,11 @@ fn print_uninstall_preview(
         println!("{preview}");
         return Ok(());
     }
-    println!("Preview. Nothing has changed yet:\n");
+    println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
     if let Some(package) = package {
-        print!("{package}");
+        print!("{}", colour().show(&package));
     }
-    print!("{}", preview.report);
+    print!("{}", colour().show(&preview.report));
     if !busy.is_empty() {
         println!("{app} is running: quit {app} first, then run this again.");
     } else if preview.report.rules.is_empty() {
@@ -593,7 +601,7 @@ fn act_on(
     if cli.json {
         println!("{}", serde_json::json!({ "result": result }));
     } else {
-        print!("{result}");
+        print!("\n{}", colour().show(&result));
     }
     Ok(ExitCode::from(result.exit_code()))
 }
@@ -633,7 +641,10 @@ fn run_analyze(
     if cli.json {
         println!("{}", serde_json::to_string(&tree)?);
     } else {
-        print!("{}", analyze::Listing::new(&tree, depth, args.all));
+        print!(
+            "{}",
+            colour().show(&analyze::Listing::new(&tree, depth, args.all))
+        );
     }
     // AN-03, P-13
     Ok(if tree.partial {
@@ -680,8 +691,8 @@ fn run_system(
     if cli.json {
         writeln!(out, "{}", serde_json::json!({ "preview": preview }))?;
     } else {
-        writeln!(out, "Preview. Nothing has changed yet:\n")?;
-        write!(out, "{preview}")?;
+        writeln!(out, "{}\n", colour().paint(Tone::Strong, PREVIEW))?;
+        write!(out, "{}", colour().show(&preview))?;
     }
     out.flush()?;
     drop(out);
@@ -703,7 +714,7 @@ fn run_system(
     if cli.json {
         println!("{}", serde_json::json!({ "result": result }));
     } else {
-        print!("{result}");
+        print!("{}", colour().show(&result));
     }
     Ok(ExitCode::from(result.exit_code()))
 }
@@ -762,7 +773,7 @@ fn update_from(
     prepared: &install::Prepared,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     // SE-03
-    println!("Preview. Nothing has changed yet:\n");
+    println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
     println!(
         "  onyx {current} -> {}",
         prepared.tag.trim_start_matches('v')
@@ -823,7 +834,7 @@ fn run_remove(
         Mode::Trash
     };
     let preview = safe_delete::execute(&self_plan(&paths, mode, Execution::DryRun), &ctx)?;
-    println!("Preview. Nothing has changed yet:\n");
+    println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
     for (path, outcome) in &preview.results {
         println!("{}", install::outcome_line(path, outcome));
     }
@@ -854,7 +865,8 @@ fn run_remove(
 fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let banner = onyx::banner::for_terminal().unwrap_or_default();
     let mut selected = 0;
-    while let Some(entry) = onyx::menu::pick(&banner, &mut selected)? {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    while let Some(entry) = onyx::menu::pick(&banner, home.as_deref(), &mut selected)? {
         let mut args: Vec<std::ffi::OsString> = vec!["onyx".into()];
         for (on, flag) in [
             (cli.dry_run, "--dry-run"),
@@ -881,9 +893,13 @@ fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         });
         // MN-04: ExitCode can't be read back, and onyx only uses 0 to 3.
         if let Some(n) = (1..=3).find(|n| code == ExitCode::from(*n)) {
-            println!("\nExit code {n}.");
+            println!(
+                "\n{}",
+                colour().paint(Tone::Warn, &format!("Exit code {n}."))
+            );
         }
-        print!("\nPress Enter to go back to the menu. ");
+        let back = colour().paint(Tone::Dim, "Press Enter to go back to the menu.");
+        print!("\n{back} ");
         std::io::stdout().flush()?;
         std::io::stdin().lock().read_line(&mut String::new())?;
     }
@@ -924,7 +940,7 @@ fn run_history(
     if cli.json {
         println!("{}", serde_json::to_string(&shown)?);
     } else {
-        print!("{shown}");
+        print!("{}", colour().show(&shown));
     }
     Ok(ExitCode::from(shown.exit_code()))
 }
@@ -949,8 +965,8 @@ fn run_optimize(
     if cli.json {
         println!("{}", serde_json::json!({ "preview": preview }));
     } else {
-        println!("Preview. Nothing has changed yet:\n");
-        print!("{preview}");
+        println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
+        print!("{}", colour().show(&preview));
     }
     // OP-07: a dry run never reaches sudo.
     if stop_for_dry_run(startup) || !preview.has_work() {
@@ -965,7 +981,7 @@ fn run_optimize(
     if cli.json {
         println!("{}", serde_json::json!({ "result": result }));
     } else {
-        print!("{result}");
+        print!("{}", colour().show(&result));
     }
     Ok(ExitCode::from(result.exit_code()))
 }
@@ -1035,14 +1051,17 @@ fn print_preview(
         let preview = serde_json::json!({ "preview": { "report": preview.report, "busy": busy } });
         writeln!(out, "{preview}")?;
     } else {
-        writeln!(out, "Preview. Nothing has changed yet:\n")?;
-        write!(out, "{}", preview.report)?;
+        writeln!(out, "{}\n", colour().paint(Tone::Strong, PREVIEW))?;
+        write!(out, "{}", colour().show(&preview.report))?;
+        if !busy.is_empty() {
+            writeln!(out)?;
+        }
         for left_out in busy {
-            writeln!(
-                out,
+            let text = format!(
                 "Left out while {} is running: {}",
                 left_out.program, left_out.name
-            )?;
+            );
+            writeln!(out, "{}", colour().paint(Tone::Dim, &text))?;
         }
     }
     out.flush()?;
@@ -1051,7 +1070,8 @@ fn print_preview(
 
 /// Asks on stderr; only `y` or `yes` is a yes (CN-05).
 fn confirm(question: &str) -> std::io::Result<bool> {
-    eprint!("{question} [y/N] ");
+    let question = Colour::on(&std::io::stderr()).paint(Tone::Strong, question);
+    eprint!("\n{question} [y/N] ");
     let mut answer = String::new();
     std::io::stdin().lock().read_line(&mut answer)?;
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
@@ -1062,7 +1082,7 @@ fn run_scan(cli: &Cli, startup: &Startup) -> Result<ExitCode, Box<dyn std::error
     if cli.json {
         println!("{}", serde_json::to_string(&report)?);
     } else {
-        print!("{report}");
+        print!("{}", colour().show(&report));
     }
     // SC-07, P-13
     Ok(if report.partial {

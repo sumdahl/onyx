@@ -6,10 +6,21 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Added
+- Colour and a clearer layout on a terminal: headings, large sizes and failures stand out, details step back, and `scan`, previews, `status` and the `analyze` browser have bars. It uses your terminal's own 16 colours. Pipes, `NO_COLOR` and `TERM=dumb` get plain text; `--json` is unchanged. Spec: `specs/023-look.md`.
+- The menu groups its commands and shows how full your home folder's disk is.
+- `opt_in = true` in a rule: it's cleaned only when `--only` names it.
+
 ### Changed
+- **The Maven rule is opt-in**: `~/.m2/repository` also holds what `mvn install` built locally, which may exist nowhere else. Clean it with `onyx clean --only maven-repository`.
+- Cleanup commands are listed in full below the rules instead of beside them. A cleanup tool's own output is shown only when it fails, and the result marks each rule `✓` or `✗` and names what wasn't finished.
 - `onyx system`'s preview shows each task's size `now` and what it `would free`, worked out before anything runs: paccache's own `disk space saved`, about the journal's size over 500 MiB, and `not known` for coredumps the system's age rule decides. A total follows. The tools' preview output is shown once, in full (up to 10 lines each), inside the preview, instead of echoed first and cut to its last line. `--json` has `would_free` and `estimate` per task.
 
 ### Fixed
+- **Data loss:** the JetBrains rule deleted each IDE's whole cache folder, including `LocalHistory`, which can't be rebuilt. It now removes only `caches` and `index`.
+- A running JetBrains IDE is recognised, so its cache is left alone. Current IDEs don't run as `java`, the only name onyx looked for. onyx now also reads each program's real executable name, which finds programs started through a symlink.
+- The Bun rule also covers `$XDG_CACHE_HOME/.bun/install/cache`, the folder Bun uses when `XDG_CACHE_HOME` is set.
+- A mise shim with no version set no longer counts as an installed tool, so onyx doesn't offer a cleanup (such as `pnpm store prune`) that can only fail.
 - Clearer wording: one locked folder, rule or left-out item is singular; a command's own preview ends with just its total instead of naming the command you're running; `optimize` asks which of its steps use sudo (the font cache doesn't); and the DNS cache shows "N answers cached", since it counts answers, not bytes.
 - `onyx clean` runs each cleanup tool from your home folder, not the folder onyx was started in, so a project's config (a `.npmrc` setting `cache=`, say) can't point a tool somewhere other than what the preview measured.
 - The Bun cache is removed by onyx itself: Bun 1.4's `bun pm cache rm` fails outside a project folder.

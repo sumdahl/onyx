@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde::Serialize;
@@ -10,8 +11,9 @@ use crate::rules::{self, Rule, RuleId};
 use crate::safe_delete::{
     self, CommandLog, Execution, Mode, Outcome, Permissions, Plan, PlanRefused, Privilege,
 };
-use crate::scan::{Item, Survey, human_size, survey};
+use crate::scan::{Item, Survey, columns, human_size, name_width, survey};
 use crate::startup::Startup;
+use crate::style::{Colour, Tone};
 
 /// A rule left out because a program that owns its data is running (CN-03, P-08).
 #[derive(Debug, Clone, Serialize)]
@@ -21,7 +23,7 @@ pub struct Busy {
     pub program: String,
 }
 
-/// CN-02: the rules `--only` and `--skip` select. `Err` names an id that isn't loaded.
+/// CN-02, CN-13: the rules `--only` and `--skip` select; an opt-in rule only by `--only`. `Err` names an id that isn't loaded.
 pub fn select(rules: &[Rule], only: &[String], skip: &[String]) -> Result<Vec<Rule>, String> {
     if let Some(unknown) = only
         .iter()
@@ -34,7 +36,7 @@ pub fn select(rules: &[Rule], only: &[String], skip: &[String]) -> Result<Vec<Ru
         .iter()
         .filter(|rule| {
             let id = rule.id.to_string();
-            (only.is_empty() || only.contains(&id)) && !skip.contains(&id)
+            (only.contains(&id) || (only.is_empty() && !rule.opt_in)) && !skip.contains(&id)
         })
         .cloned()
         .collect())
@@ -207,7 +209,7 @@ fn rule_result<'a>(
 }
 
 /// CN-08: runs the rule's own cleanup command without a shell, in `$HOME`, with stdin
-/// closed and its output on stderr (stdout stays onyx's, for `--json`). Freed is the size
+/// closed. Its output goes to stderr if it fails (LK-06; stdout stays onyx's, for `--json`). Freed is the size
 /// before minus after.
 fn run_tool(
     rule: &Rule,
@@ -216,6 +218,7 @@ fn run_tool(
     log: &mut CommandLog,
 ) -> Result<RuleResult, PlanRefused> {
     let search_path = &startup.env.search_path;
+    eprintln!("Running `{}`…", rule.clean_with.join(" "));
     let exit = match rules::find_tool(&rule.clean_with[0], search_path) {
         None => None,
         Some(program) => Command::new(program)
@@ -228,10 +231,18 @@ fn run_tool(
                 std::env::join_paths(search_path).unwrap_or_default(),
             )
             .stdin(Stdio::null())
-            .stdout(Stdio::from(std::io::stderr()))
-            .status()
+            .output()
             .ok()
-            .and_then(|status| status.code()),
+            .and_then(|output| {
+                // LK-06
+                if !output.status.success() {
+                    let mut err = std::io::stderr().lock();
+                    // Best effort: the exit status is what's reported.
+                    let _ = err.write_all(&output.stdout);
+                    let _ = err.write_all(&output.stderr);
+                }
+                output.status.code()
+            }),
     };
     let ok = exit == Some(0);
     let after = survey(std::slice::from_ref(rule), startup, None)?
@@ -255,34 +266,63 @@ fn run_tool(
     })
 }
 
+impl RuleResult {
+    /// CN-11: what to say after the size; nothing when all went well.
+    fn note(&self) -> Option<String> {
+        match &self.command {
+            Some(run) if run.exit == Some(0) => None,
+            Some(run) => Some(format!(
+                "failed ({}), files left alone",
+                run.exit
+                    .map_or("didn't run".to_owned(), |code| format!("exit {code}"))
+            )),
+            None if self.ok => None,
+            None => {
+                let done = self
+                    .items
+                    .iter()
+                    .filter(|item| !item.partial && matches!(item.outcome, "removed" | "trashed"))
+                    .count();
+                let kept = self.items.len() - done;
+                Some(format!("({kept} kept or failed; see --json)"))
+            }
+        }
+    }
+}
+
+/// LK-07
 impl fmt::Display for CleanResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let colour = Colour::of(f);
+        let width = name_width(self.rules.iter().map(|rule| rule.name.as_str()));
         for rule in &self.rules {
-            write!(f, "  {:<42}{:>10}", rule.name, human_size(rule.freed))?;
-            match &rule.command {
-                Some(run) if run.exit == Some(0) => write!(f, "  ran `{}`", run.command.join(" "))?,
-                Some(run) => write!(
-                    f,
-                    "  `{}` failed ({}); its files were left alone",
-                    run.command.join(" "),
-                    run.exit
-                        .map_or("didn't run".to_owned(), |code| format!("exit {code}"))
-                )?,
-                None if !rule.ok => {
-                    let done = rule
-                        .items
-                        .iter()
-                        .filter(|item| {
-                            !item.partial && matches!(item.outcome, "removed" | "trashed")
-                        })
-                        .count();
-                    let kept = rule.items.len() - done;
-                    write!(f, "  ({kept} kept or failed; see --json)")?;
-                }
-                None => {}
+            let mark = if rule.ok {
+                colour.paint(Tone::Good, "✓")
+            } else {
+                colour.paint(Tone::Bad, "✗")
+            };
+            write!(
+                f,
+                "{mark} {}",
+                columns(colour, &rule.name, width, rule.freed)
+            )?;
+            if let Some(note) = rule.note() {
+                write!(f, "  {}", colour.paint(Tone::Bad, &note))?;
             }
             writeln!(f)?;
         }
-        writeln!(f, "Freed {}.", human_size(self.freed))
+        let freed = colour.paint(Tone::Good, &human_size(self.freed));
+        writeln!(f, "\n{} {freed}.", colour.paint(Tone::Strong, "Freed"))?;
+        let unfinished: Vec<&str> = self
+            .rules
+            .iter()
+            .filter(|rule| !rule.ok)
+            .map(|rule| rule.name.as_str())
+            .collect();
+        if !unfinished.is_empty() {
+            let text = format!("Not finished: {}.", unfinished.join(", "));
+            writeln!(f, "{}", colour.paint(Tone::Warn, &text))?;
+        }
+        Ok(())
     }
 }

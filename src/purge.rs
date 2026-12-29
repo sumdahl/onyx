@@ -116,6 +116,7 @@ pub fn rules() -> Vec<Rule> {
             clean_with: Vec::new(),
             processes: Vec::new(),
             requires: Vec::new(),
+            opt_in: false,
         })
         .collect()
 }

@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::rules::find_tool;
 use crate::safe_delete::CommandLog;
+use crate::style::{Colour, Tone};
 use crate::system::{CommandRun, Invocation, run_live};
 use crate::uninstall::package::plain;
 
@@ -526,7 +527,7 @@ impl fmt::Display for Preview {
             writeln!(f, "No optimize tasks to run.")?;
         }
         for task in &self.tasks {
-            writeln!(f, "  {}", task.name)?;
+            writeln!(f, "  {}", Colour::of(f).paint(Tone::Heading, task.name))?;
             match &task.found {
                 Found::Packages(packages) => {
                     for package in packages {
@@ -549,12 +550,20 @@ impl fmt::Display for Preview {
                 }
                 Found::Ready(line) => {
                     if let Some(line) = line {
-                        writeln!(f, "    preview: {line}")?;
+                        writeln!(
+                            f,
+                            "{}",
+                            Colour::of(f).paint(Tone::Dim, &format!("    preview: {line}"))
+                        )?;
                     }
                 }
             }
             if let Some(command) = &task.would_run {
-                writeln!(f, "    would run: {command}")?;
+                writeln!(
+                    f,
+                    "{}",
+                    Colour::of(f).paint(Tone::Dim, &format!("    would run: {command}"))
+                )?;
             }
         }
         if !self.inactive.is_empty() {

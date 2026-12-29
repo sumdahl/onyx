@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::rules::find_tool;
 use crate::safe_delete::CommandLog;
 use crate::scan::human_size;
+use crate::style::{Colour, Tone};
 
 #[cfg(test)]
 mod tests;
@@ -505,8 +506,8 @@ impl fmt::Display for Preview {
         for task in &self.tasks {
             writeln!(
                 f,
-                "  {:<26}now {:>10}   would free {}",
-                task.name,
+                "  {}now {:>10}   would free {}",
+                Colour::of(f).paint(Tone::Heading, &format!("{:<26}", task.name)),
                 human_size(task.bytes),
                 task.would_free
             )?;
@@ -514,11 +515,16 @@ impl fmt::Display for Preview {
                 write_preview(f, run)?;
             }
             for command in &task.would_run {
-                writeln!(f, "    would run: {command}")?;
+                writeln!(
+                    f,
+                    "{}",
+                    Colour::of(f).paint(Tone::Dim, &format!("    would run: {command}"))
+                )?;
             }
         }
         if !self.tasks.is_empty() {
-            writeln!(f, "{}", Total::of(&self.tasks))?;
+            let total = Total::of(&self.tasks).to_string();
+            writeln!(f, "\n{}", Colour::of(f).paint(Tone::Strong, &total))?;
         }
         if !self.inactive.is_empty() {
             let ids: Vec<String> = self.inactive.iter().map(ToString::to_string).collect();
@@ -540,7 +546,11 @@ fn write_preview(f: &mut fmt::Formatter<'_>, run: &PreviewOutput) -> fmt::Result
         writeln!(f, "    preview: nothing to remove")?;
     }
     for line in run.lines.iter().take(SHOWN_LINES) {
-        writeln!(f, "    preview: {line}")?;
+        writeln!(
+            f,
+            "{}",
+            Colour::of(f).paint(Tone::Dim, &format!("    preview: {line}"))
+        )?;
     }
     let more = run.lines.len().saturating_sub(SHOWN_LINES);
     if more > 0 {

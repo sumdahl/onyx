@@ -778,6 +778,78 @@ fn cn_08_a_failing_tool_is_reported_and_its_files_are_left_alone() {
 }
 
 #[test]
+fn lk_06_a_tools_output_shows_only_when_it_fails() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let run = |exit: i32| {
+        let home = Home::new();
+        home.rules(TOOL_RULE);
+        home.file("tooled/x", 4096);
+        let bin = home.path.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let tool = bin.join("fake-clean");
+        fs::write(&tool, format!("#!/bin/sh\necho chatter\nexit {exit}\n")).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        home.onyx(&["clean", "--yes"], &[("PATH", bin.to_str().unwrap())])
+    };
+    let fine = run(0);
+    assert!(stderr(&fine).contains("Running `fake-clean --all`"));
+    assert!(!stderr(&fine).contains("chatter"), "{}", stderr(&fine));
+    let failed = run(1);
+    assert!(stderr(&failed).contains("chatter"), "{}", stderr(&failed));
+    let text = stdout(&failed);
+    assert!(text.contains("✗ Tool-cleaned cache"), "LK-07: {text}");
+    assert!(text.contains("Not finished: Tool-cleaned cache."), "{text}");
+}
+
+#[test]
+fn re_08_a_mise_shim_with_no_version_set_is_not_an_installed_tool() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let total = |which_exit: i32, real_tool: bool| {
+        let home = Home::new();
+        home.rules(TOOL_RULE);
+        home.file("tooled/x", 4096);
+        // A shim is a symlink to mise, which answers `mise which <tool>`.
+        let bin = fake_tool(&home, "mise", which_exit);
+        std::os::unix::fs::symlink(bin.join("mise"), bin.join("fake-clean")).unwrap();
+        let mut path = bin.display().to_string();
+        if real_tool {
+            let later = home.path.join("later");
+            fs::create_dir(&later).unwrap();
+            fs::copy(bin.join("mise"), later.join("fake-clean")).unwrap();
+            path = format!("{path}:{}", later.display());
+        }
+        let out = home.onyx(&["scan", "--json"], &[("PATH", &path)]);
+        let report: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+        report["total"].as_u64().unwrap()
+    };
+    assert_eq!(total(1, false), 0, "no version set");
+    assert!(total(0, false) > 0, "a version is set");
+    assert!(total(1, true) > 0, "mise falls through to the real tool");
+}
+
+#[test]
+fn cn_13_an_opt_in_rule_is_cleaned_only_when_named() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let jar = home.file(".m2/repository/me/app.jar", 4096);
+
+    let scan = stdout(&home.onyx(&["scan"], &[]));
+    assert!(!scan.contains("Maven"), "{scan}");
+    assert!(home.clean(&["--yes"]).status.success());
+    assert!(exists(&jar), "never by default");
+
+    let out = home.clean(&["--yes", "--only", "maven-repository"]);
+    assert!(stdout(&out).contains("Maven"), "{}", stdout(&out));
+    assert!(!exists(&jar), "named, so cleaned");
+}
+
+#[test]
 fn cn_09_anything_changed_since_the_preview_is_skipped() {
     if is_root() {
         return eprintln!("skipped: onyx refuses root (CL-07)");
@@ -1538,7 +1610,7 @@ fn st_15_st_16_st_17_st_19_watch_refreshes_pauses_and_restores_the_terminal() {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
-    assert!(screen.contains("\nMemory"), "{screen}");
+    assert!(screen.contains("Memory"), "{screen}");
     assert!(screen.contains("every 1s"), "{screen}");
     assert!(screen.contains("paused"), "{screen}");
     assert!(restored(&screen), "{screen:?}");
@@ -2617,7 +2689,7 @@ fn mn_01_mn_02_the_menu_opens_on_a_terminal_and_q_restores_it() {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
-    assert!(screen.contains("> Clean"), "j moved to Clean: {screen}");
+    assert!(screen.contains("❯ Clean"), "j moved to Clean: {screen}");
     assert!(screen.contains("Enter run"), "{screen}");
     assert!(restored(&screen), "{screen:?}");
     assert_eq!(snapshot(&home.path), before, "MN-05");

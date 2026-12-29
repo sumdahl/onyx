@@ -12,6 +12,7 @@ use crate::safe_delete::{
     self, Candidate, Context, Execution, Mode, Outcome, Permissions, Plan, PlanRefused, Privilege,
 };
 use crate::startup::Startup;
+use crate::style::{self, Colour, Tone};
 
 #[cfg(test)]
 mod tests;
@@ -73,7 +74,14 @@ pub struct Survey {
 
 /// Matches the enabled rules and measures them without changing anything (SC-01).
 pub fn scan(startup: &Startup) -> Result<ScanReport, PlanRefused> {
-    survey(&startup.rules, startup, None).map(|survey| ScanReport {
+    // CN-13: what a plain `onyx clean` would act on.
+    let rules: Vec<Rule> = startup
+        .rules
+        .iter()
+        .filter(|rule| !rule.opt_in)
+        .cloned()
+        .collect();
+    survey(&rules, startup, None).map(|survey| ScanReport {
         freed_by: Some("onyx clean"),
         ..survey.report
     })
@@ -283,48 +291,122 @@ fn category_label(category: Category) -> &'static str {
     }
 }
 
-impl fmt::Display for ScanReport {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.rules.is_empty() {
-            writeln!(f, "Nothing to clean.")?;
+/// The rule names' column: wide enough for the longest, within reason.
+pub(crate) fn name_width<'a>(names: impl Iterator<Item = &'a str>) -> usize {
+    names
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(26, 42)
+}
+
+/// `name` and `bytes` in columns. Padded before painting, as escape codes have no width.
+pub(crate) fn columns(colour: Colour, name: &str, width: usize, bytes: u64) -> String {
+    let size = format!("{:>10}", human_size(bytes));
+    format!(
+        "{name:<width$}  {}",
+        colour.paint(Tone::of_size(bytes), &size)
+    )
+}
+
+impl RuleReport {
+    /// LK-05: the short notes after a rule's size.
+    fn notes(&self, colour: Colour) -> String {
+        let mut notes = Vec::new();
+        if let Some(tool) = self.clean_with.first() {
+            notes.push(colour.paint(Tone::Dim, &format!("via {tool}")));
         }
-        for group in self.rules.chunk_by(|a, b| a.category == b.category) {
-            let total: u64 = group.iter().map(|rule| rule.bytes).sum();
-            writeln!(
-                f,
-                "{:<44}{:>10}",
-                category_label(group[0].category),
-                human_size(total)
-            )?;
-            for rule in group {
-                write!(f, "  {:<42}{:>10}", rule.name, human_size(rule.bytes))?;
-                if !rule.clean_with.is_empty() {
-                    write!(f, "  via `{}`", rule.clean_with.join(" "))?;
-                }
-                // CN-04: say when items go to the trash rather than being deleted.
-                if rule.mode == Mode::Trash {
-                    write!(f, "  (to trash)")?;
-                }
-                // SC-02, LF-06
-                for outcome in ["skipped", "failed"] {
-                    match rule.count(outcome) {
-                        0 => {}
-                        n => write!(f, "  ({n} {outcome})")?,
-                    }
-                }
-                if !rule.locked.is_empty() {
-                    write!(f, "  ({} locked)", rule.locked.len())?;
-                }
-                writeln!(f)?;
+        // CN-04: say when items go to the trash rather than being deleted.
+        if self.mode == Mode::Trash {
+            notes.push(colour.paint(Tone::Dim, "(to trash)"));
+        }
+        // SC-02, LF-06
+        for (count, what, tone) in [
+            (self.count("skipped"), "skipped", Tone::Dim),
+            (self.count("failed"), "failed", Tone::Bad),
+            (self.locked.len(), "locked", Tone::Warn),
+        ] {
+            if count > 0 {
+                notes.push(colour.paint(tone, &format!("({count} {what})")));
             }
         }
-        writeln!(f)?;
+        notes.iter().map(|note| format!("  {note}")).collect()
+    }
+}
+
+impl fmt::Display for ScanReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const BAR: usize = 12;
+        let colour = Colour::of(f);
+        if self.rules.is_empty() {
+            writeln!(f, "Nothing to clean.\n")?;
+        }
+        let width = name_width(self.rules.iter().map(|rule| rule.name.as_str()));
+        let largest = self.rules.iter().map(|rule| rule.bytes).max().unwrap_or(0);
+        for group in self.rules.chunk_by(|a, b| a.category == b.category) {
+            let total: u64 = group.iter().map(|rule| rule.bytes).sum();
+            let label = format!("{:<1$}", category_label(group[0].category), width + 2);
+            let size = format!("{:>10}", human_size(total));
+            writeln!(
+                f,
+                "{}  {}",
+                colour.paint(Tone::Heading, &label),
+                colour.paint(Tone::Strong, &size)
+            )?;
+            for rule in group {
+                write!(f, "  {}", columns(colour, &rule.name, width, rule.bytes))?;
+                // LK-04
+                if colour == Colour::On {
+                    // An empty bar on every small rule is only noise.
+                    let bar = match style::filled(rule.bytes, largest, BAR) {
+                        0 => " ".repeat(BAR),
+                        _ => colour.bar(Tone::Good, rule.bytes, largest, BAR),
+                    };
+                    write!(f, "  {bar}")?;
+                }
+                writeln!(f, "{}", rule.notes(colour))?;
+            }
+            writeln!(f)?;
+        }
+        self.write_commands(f, colour)?;
+        self.write_warnings(f, colour)?;
+        let total = colour.paint(Tone::Large, &human_size(self.total));
+        let label = colour.paint(Tone::Strong, "Total:");
+        match self.freed_by {
+            Some(command) => writeln!(f, "{label} {total} can be freed with `{command}`."),
+            None => writeln!(f, "{label} {total}."),
+        }
+    }
+}
+
+impl ScanReport {
+    /// SC-05, CN-04, LK-05: every cleanup command in full.
+    fn write_commands(&self, f: &mut fmt::Formatter<'_>, colour: Colour) -> fmt::Result {
+        let mut commands = self
+            .rules
+            .iter()
+            .filter(|rule| !rule.clean_with.is_empty())
+            .peekable();
+        if commands.peek().is_none() {
+            return Ok(());
+        }
+        writeln!(f, "{}", colour.paint(Tone::Heading, "Runs these commands"))?;
+        for rule in commands {
+            let command = rule.clean_with.join(" ");
+            writeln!(f, "  {}", colour.paint(Tone::Dim, &command))?;
+        }
+        writeln!(f)
+    }
+
+    fn write_warnings(&self, f: &mut fmt::Formatter<'_>, colour: Colour) -> fmt::Result {
         if !self.inactive.is_empty() {
             let text = match self.inactive.len() {
-                1 => "1 rule inactive: the tool it cleans up after isn't installed.".to_owned(),
-                n => format!("{n} rules inactive: the tools they clean up after aren't installed."),
+                1 => "1 rule inactive: its tool isn't installed or has no version set.".to_owned(),
+                n => format!(
+                    "{n} rules inactive: their tools aren't installed or have no version set."
+                ),
             };
-            writeln!(f, "{text}")?;
+            writeln!(f, "{}", colour.paint(Tone::Dim, &text))?;
         }
         let locked: usize = self.rules.iter().map(|rule| rule.locked.len()).sum();
         if locked > 0 {
@@ -337,21 +419,13 @@ impl fmt::Display for ScanReport {
                      weren't measured. `onyx clean` will ask before opening them (u+rwx)."
                 ),
             };
-            writeln!(f, "{text}")?;
+            writeln!(f, "{}", colour.paint(Tone::Warn, &text))?;
         }
         if self.partial {
-            writeln!(
-                f,
-                "Partial scan: some folders couldn't be read or measured, so sizes may be higher. See --json."
-            )?;
+            let text = "Partial scan: some folders couldn't be read or measured, so sizes may be \
+                        higher. See --json.";
+            writeln!(f, "{}", colour.paint(Tone::Warn, text))?;
         }
-        match self.freed_by {
-            Some(command) => writeln!(
-                f,
-                "Total: {} can be freed with `{command}`.",
-                human_size(self.total)
-            ),
-            None => writeln!(f, "Total: {}.", human_size(self.total)),
-        }
+        Ok(())
     }
 }

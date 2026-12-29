@@ -21,6 +21,7 @@ The first set of rules onyx ships with: the caches that actually fill a Linux de
 - **BR-03** A rule names its owning tool's cleanup command (P-07) when the tool has one that cleans exactly that data. It doesn't when the command does more: `yay -Sc` also cleans the system pacman cache with `sudo`.
 - **BR-04** A rule with a cleanup command requires that tool (RE-08), so it's inactive where the tool isn't installed.
 - **BR-05** A rule only matches inside a cache-like directory: never a whole app config directory, and never anything holding settings, history, passwords or sessions.
+- **BR-06** A rule whose folder can also hold something that can't be fetched again is `opt_in` (CN-13). That is `maven-repository`: `mvn install` puts locally built artifacts next to the downloaded ones.
 
 ## The rules
 
@@ -33,19 +34,19 @@ All but the installers are `regenerable`, so they're deleted permanently (000 De
 | `npm-cache` | `~/.npm/_cacache` | `npm cache clean --force` | `npm` |
 | `pnpm-store` | `$D/pnpm/store` | `pnpm store prune` | `pnpm` |
 | `yarn-cache` | `$C/yarn` | `yarn cache clean` | `yarn` |
-| `bun-cache` | `~/.bun/install/cache` | none (`bun pm` needs a project folder since Bun 1.4, #84) | `bun` |
+| `bun-cache` | `~/.bun/install/cache`, `$C/.bun/install/cache` (used when `XDG_CACHE_HOME` is set) | none (`bun pm` needs a project folder since Bun 1.4, #84) | `bun` |
 | `cargo-registry` | `~/.cargo/registry/cache`, `~/.cargo/registry/src` | none (stable cargo has no gc) | `cargo` |
 | `cargo-git` | `~/.cargo/git/checkouts` | none | `cargo` |
 | `go-build-cache` | `$C/go-build` | `go clean -cache` | `go` |
 | `go-module-cache` | `~/go/pkg/mod` | `go clean -modcache` (its files are read-only, so the tool must do it) | `go` |
 | `gradle-caches` | `~/.gradle/caches`, `~/.gradle/wrapper/dists` | none | `java` (the Gradle daemon) |
-| `maven-repository` | `~/.m2/repository` | none | `java` |
+| `maven-repository` (opt-in) | `~/.m2/repository` | none | `java` |
 | `uv-cache` | `$C/uv` | `uv cache clean` | `uv` |
 | `pip-cache` | `$C/pip` | none (`pip` vs `pip3` varies) | `pip`, `pip3` |
 | `mise-cache` | `$C/mise` | `mise cache clear` | `mise` |
 | `yay-cache` | `$C/yay` | none (`yay -Sc` also touches the system) | `yay` |
 | `paru-cache` | `$C/paru/clone` | none | `paru` |
-| `jetbrains-cache` | `$C/JetBrains/*` | none | `java` |
+| `jetbrains-cache` | `$C/JetBrains/*/caches`, `$C/JetBrains/*/index` | none | each IDE's launcher: `idea`, `pycharm`, `webstorm`, `phpstorm`, `goland`, `clion`, `rubymine`, `rider`, `datagrip`, `dataspell`, `rustrover`, `aqua`, `writerside`, `mps`; then `java`, `fsnotifier` |
 
 ### Browsers
 
@@ -86,5 +87,7 @@ The six `installer-*` rules are reviewed in [009](009-installer.md). They're `us
 - **Bun's cache is removed by onyx, not `bun pm cache rm`** (maintainer, 2026-10-31, #84). Bun 1.4's `bun pm` refuses to run outside a folder with a `package.json`, even to print the cache path, so the owning tool can't be used from `$HOME`. The cache is plain downloaded packages, which Bun fetches again.
 
 - **No trash rule.** Emptying the trash deletes what the user only set aside; it will be a separate, explicit action later.
+- **JetBrains: only `caches` and `index`** (2026-12-29). Each IDE's folder under `$C/JetBrains` also holds `LocalHistory`, the user's own edit history, which nothing can rebuild (BR-05). The first version of this rule matched the whole folder and deleted it. New subfolders stay untouched until they're reviewed here.
+- **JetBrains IDEs are named by their launchers** (2026-12-29). Current IDEs start from a native launcher (`bin/idea`), not `java`, so `java` alone missed a running IDE. `fsnotifier`, the file watcher the IDEs start, also covers launchers this list doesn't name.
 - **`java` blocks Gradle, Maven and JetBrains.** Skipping too often is safe; deleting under a running build or IDE is not.
-- **Maven is included.** `clean` lets the user untick it, and the whitelist can protect it.
+- **Maven is opt-in** (2026-12-29, BR-06). It was included by default at first, but artifacts from `mvn install` may exist nowhere else.

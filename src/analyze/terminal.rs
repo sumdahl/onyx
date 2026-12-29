@@ -14,6 +14,7 @@ use crate::safe_delete::{
     self, Candidate, Context, Execution, Mode, Outcome, Permissions, Plan, Privilege,
 };
 use crate::scan::{Item, human_size};
+use crate::style::Colour;
 use crate::terminal::Screen;
 
 /// AN-10: browses `root` until the user quits. It changes nothing except through the
@@ -75,7 +76,7 @@ pub fn browse(root: &Path, ctx: &Context, dry_run: Option<&str>) -> Result<(), B
                 }
             }
         }
-        screen.draw(&browser.lines(size.0, size.1))?;
+        screen.draw(&browser.lines(size.0, size.1, Colour::on(&io::stdout())))?;
         queued = read_keys(&screen)?;
     }
 }

@@ -164,7 +164,7 @@ fn an_13_help_shows_and_any_key_closes_it() {
     browser.press(Key::Help);
     assert!(
         browser
-            .lines(80, 20)
+            .lines(80, 20, Colour::Off)
             .iter()
             .any(|line| line.contains("go up"))
     );
@@ -181,29 +181,29 @@ fn an_13_help_shows_and_any_key_closes_it() {
 fn an_12_an_16_the_screen_fits_and_marks_the_selection() {
     let mut browser = browser();
     browser.set_rows(1);
-    let lines = browser.lines(60, 3);
+    let lines = browser.lines(60, 3, Colour::Off);
     assert_eq!(lines.len(), 3);
     assert!(lines[0].contains("/r"), "{lines:?}");
     assert!(lines[1].starts_with("\x1b[7m"), "{lines:?}");
     assert!(lines[1].contains("big/"), "{lines:?}");
     assert!(lines[1].contains("60.0%"), "{lines:?}");
-    assert!(lines[1].contains("[######    ]"), "{lines:?}");
+    assert!(lines[1].contains("━━━━━━━─────"), "{lines:?}");
     assert!(lines[2].starts_with("by size"), "{lines:?}");
 
     browser.press(Key::Down);
-    let lines = browser.lines(60, 3);
+    let lines = browser.lines(60, 3, Colour::Off);
     assert!(
         lines[1].contains("notes"),
         "scrolled to the selection: {lines:?}"
     );
     for width in [20, 40, 60] {
-        for line in browser.lines(width, 3) {
+        for line in browser.lines(width, 3, Colour::Off) {
             let visible = line.replace("\x1b[7m", "").replace("\x1b[0m", "");
             assert!(visible.chars().count() <= width, "{line:?}");
         }
     }
-    let narrow = browser.lines(36, 3);
-    assert!(!narrow[1].contains(']'), "no bar: {narrow:?}");
+    let narrow = browser.lines(36, 3, Colour::Off);
+    assert!(!narrow[1].contains('━'), "no bar: {narrow:?}");
     assert!(narrow[1].contains("notes"), "the name stays: {narrow:?}");
 }
 
@@ -247,7 +247,7 @@ fn an_18_an_19_marks_toggle_show_and_stay_across_folders() {
     let (_dir, mut browser) = on_disk();
     mark_selected(&mut browser);
     assert_eq!(selected(&browser), "notes", "marking moves down");
-    let lines = browser.lines(80, 6);
+    let lines = browser.lines(80, 6, Colour::Off);
     assert!(lines[1].contains("*"), "{lines:?}");
     assert!(lines[5].starts_with("1 marked, 600 B"), "{lines:?}");
 
@@ -261,7 +261,7 @@ fn an_18_an_19_marks_toggle_show_and_stay_across_folders() {
         browser.picked().len() == 1,
         "nothing marked: the selection is picked"
     );
-    assert!(!browser.lines(80, 6)[5].contains("marked"));
+    assert!(!browser.lines(80, 6, Colour::Off)[5].contains("marked"));
 
     // Unmarking moved down too, so this marks `notes`; then visit big/ and come back.
     assert_eq!(selected(&browser), "notes");

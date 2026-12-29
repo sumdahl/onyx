@@ -28,6 +28,35 @@ fn cn_03_running_programs_are_found_by_short_and_long_names() {
     assert!(!running().contains("onyx-test-program-with-a-long-name"));
 }
 
+#[test]
+fn cn_03_a_program_started_through_a_symlink_is_found_by_its_real_name() {
+    let dir = TempDir::new().unwrap();
+    let real = dir.path().join("onyx-test-real-launcher");
+    let link = dir.path().join("onyx-test-link");
+    fs::copy("/bin/sh", &real).unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let mut child = spawn_fresh_copy(Command::new(&link).args(["-c", "read line"]));
+    wait_for_exec(child.id(), "onyx-test-link");
+
+    let names = running();
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    assert!(names.contains("onyx-test-link"));
+    assert!(names.contains("onyx-test-real-launcher"));
+}
+
+#[test]
+fn cn_03_an_executable_replaced_by_an_upgrade_keeps_its_name() {
+    let name = |target| executable(Path::new(target));
+    assert_eq!(name("/opt/idea/bin/idea"), Some("idea".to_owned()));
+    assert_eq!(
+        name("/opt/idea/bin/idea (deleted)"),
+        Some("idea".to_owned())
+    );
+}
+
 /// Spawns a just-copied binary. Another test thread's fork may briefly hold the copy's
 /// write handle, and exec then fails with ETXTBSY, so retry that.
 fn spawn_fresh_copy(command: &mut Command) -> std::process::Child {

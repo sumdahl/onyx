@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::AppName;
 use crate::rules::find_tool;
 use crate::safe_delete::CommandLog;
+use crate::style::{Colour, Tone};
 use crate::system::{CommandRun, Invocation, run_live};
 
 #[cfg(test)]
@@ -270,7 +271,7 @@ fn run_full(run: &Invocation, search_path: &[PathBuf]) -> PreviewRun {
 
 impl fmt::Display for PackagePreview {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Package")?;
+        writeln!(f, "{}", Colour::of(f).paint(Tone::Heading, "Package"))?;
         writeln!(f, "  {} ({})", self.name, self.manager)?;
         if self.preview.exit == Some(0) {
             writeln!(f, "    preview:")?;
@@ -281,7 +282,11 @@ impl fmt::Display for PackagePreview {
             writeln!(f, "    preview `{}` failed", self.preview.command)?;
         }
         match &self.would_run {
-            Some(command) => writeln!(f, "    would run: {command}")?,
+            Some(command) => writeln!(
+                f,
+                "{}",
+                Colour::of(f).paint(Tone::Dim, &format!("    would run: {command}"))
+            )?,
             None => writeln!(
                 f,
                 "    left out: sudo isn't installed, so only the leftovers go"

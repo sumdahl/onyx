@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::scan::human_size;
+use crate::style::{Colour, Tone};
 
 #[cfg(test)]
 mod tests;
@@ -762,9 +763,21 @@ fn percent(part: u64, whole: u64) -> f64 {
     share
 }
 
-fn memory_line(memory: &Memory) -> String {
+/// LK-04: a bar on a coloured terminal, nothing otherwise.
+fn gauge(colour: Colour, used: u64, total: u64) -> String {
+    match colour {
+        Colour::On => {
+            let tone = Tone::of_use(percent(used, total.max(1)));
+            format!("{}  ", colour.bar(tone, used, total, 12))
+        }
+        Colour::Off => String::new(),
+    }
+}
+
+fn memory_line(memory: &Memory, colour: Colour) -> String {
     format!(
-        "  Memory   {} of {} used ({:.1}%), {} available",
+        "  Memory   {}{} of {} used ({:.1}%), {} available",
+        gauge(colour, memory.used, memory.total),
         human_size(memory.used),
         human_size(memory.total),
         percent(memory.used, memory.total.max(1)),
@@ -772,15 +785,18 @@ fn memory_line(memory: &Memory) -> String {
     )
 }
 
-fn disk_line(disk: &Disk) -> String {
+fn disk_line(disk: &Disk, colour: Colour) -> String {
     let (Some(size), Some(used), Some(free), Some(share)) =
         (disk.size, disk.used, disk.free, disk.used_share)
     else {
         return format!("  {:<24} {:<8} unavailable", disk.point, disk.kind);
     };
+    // The bar takes the room a long mount point would.
+    let point = if colour == Colour::On { 12 } else { 24 };
     let mut line = format!(
-        "  {:<24} {:<8} {:>10} of {:>10} used ({:.0}%), {} free",
+        "  {:<point$} {}{:<8} {:>10} of {:>10} used ({:.0}%), {} free",
         disk.point,
+        gauge(colour, used, used.saturating_add(free)),
         disk.kind,
         human_size(used),
         human_size(size),
@@ -800,7 +816,9 @@ fn disk_line(disk: &Disk) -> String {
 /// ST-06
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "CPU")?;
+        let colour = Colour::of(f);
+        let heading = |name| colour.paint(Tone::Heading, name);
+        writeln!(f, "{}", heading("CPU"))?;
         let cpu = &self.cpu;
         if let Some(count) = cpu.count {
             write!(f, "  {count} CPUs")?;
@@ -816,16 +834,17 @@ impl fmt::Display for Status {
         }
         writeln!(f)?;
 
-        writeln!(f, "\nMemory")?;
+        writeln!(f, "\n{}", heading("Memory"))?;
         match &self.memory {
             Some(memory) => {
-                writeln!(f, "{}", memory_line(memory))?;
+                writeln!(f, "{}", memory_line(memory, colour))?;
                 if memory.swap_total == 0 {
                     writeln!(f, "  Swap     none")?;
                 } else {
                     writeln!(
                         f,
-                        "  Swap     {} of {} used",
+                        "  Swap     {}{} of {} used",
+                        gauge(colour, memory.swap_used, memory.swap_total),
                         human_size(memory.swap_used),
                         human_size(memory.swap_total)
                     )?;
@@ -834,13 +853,13 @@ impl fmt::Display for Status {
             None => writeln!(f, "  unavailable")?,
         }
 
-        writeln!(f, "\nDisks")?;
+        writeln!(f, "\n{}", heading("Disks"))?;
         for disk in &self.disks {
-            writeln!(f, "{}", disk_line(disk))?;
+            writeln!(f, "{}", disk_line(disk, colour))?;
         }
 
         let processes = &self.processes;
-        writeln!(f, "\nProcesses")?;
+        writeln!(f, "\n{}", heading("Processes"))?;
         writeln!(
             f,
             "  {} processes, {} running",
@@ -855,7 +874,7 @@ impl fmt::Display for Status {
         }
 
         if !self.disk_io.is_empty() || !self.network.is_empty() {
-            writeln!(f, "\nI/O per second")?;
+            writeln!(f, "\n{}", heading("I/O per second"))?;
             for rate in &self.disk_io {
                 writeln!(
                     f,
@@ -884,13 +903,15 @@ impl fmt::Display for Status {
             }
         }
         if !self.sensors.is_empty() {
-            writeln!(f, "\nSensors")?;
+            writeln!(f, "\n{}", heading("Sensors"))?;
             for sensor in &self.sensors {
-                writeln!(f, "{}", sensor_line(sensor))?;
+                let hot = sensor.temperatures.iter().any(|reading| reading.hot);
+                let tone = if hot { Tone::Bad } else { Tone::Normal };
+                writeln!(f, "{}", colour.paint(tone, &sensor_line(sensor)))?;
             }
         }
         for battery in &self.batteries {
-            writeln!(f, "\nBattery")?;
+            writeln!(f, "\n{}", heading("Battery"))?;
             write!(f, "  {}", battery.name)?;
             if let Some(charge) = battery.charge {
                 write!(f, " {charge}%")?;
@@ -904,7 +925,9 @@ impl fmt::Display for Status {
             writeln!(f)?;
         }
 
-        writeln!(f, "\nHealth {}/100", self.health.score)?;
+        let score = format!("{}/100", self.health.score);
+        let tone = Tone::of_use(100.0 - f64::from(self.health.score));
+        writeln!(f, "\n{} {}", heading("Health"), colour.paint(tone, &score))?;
         for reason in &self.health.reasons {
             writeln!(f, "  {}: {}", reason.points, reason.why)?;
         }

@@ -27,6 +27,7 @@ paths = ["~/.npm/_cacache"]
 clean_with = ["npm", "cache", "clean", "--force"]   # optional (P-07)
 processes = ["npm"]                       # optional (P-08)
 requires = ["npm"]                        # optional: executables, any one on $PATH (P-10)
+opt_in = true                             # optional: cleaned only when `--only` names it (CN-13)
 ```
 
 A **path pattern** starts with an **anchor** (`~`, `$XDG_CACHE_HOME`, `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$XDG_STATE_HOME`), followed by `/`-separated components. Components may use `*` and `?`, which match within one component only. `*` also matches names that start with `.`.
@@ -47,7 +48,7 @@ Matching produces **matches**: `(rule id, candidate, mode)`. The mode comes from
 - **RE-07** Anchors resolve from the context the caller passes in, never from the process environment, so tests use a fake home (as in 001).
 
 ### Applicability
-- **RE-08** A rule with `requires` applies only when at least one of the listed executables is on `$PATH`. A rule without `requires` always applies. A rule that doesn't apply is reported as inactive, not as an error.
+- **RE-08** A rule with `requires` applies only when at least one of the listed executables is on `$PATH`. A rule without `requires` always applies. A mise shim (a symlink to `mise`) counts only when `mise which <tool>`, run offline in `$HOME`, finds a version; otherwise the rest of `$PATH` is searched. A rule that doesn't apply is reported as inactive, not as an error.
 
 ### Matching
 - **RE-09** Each pattern is expanded by listing directories, without following any symlink below the anchor. A pattern that matches nothing yields no match and no error. A directory that can't be listed is skipped and reported with reason `unreadable`.
