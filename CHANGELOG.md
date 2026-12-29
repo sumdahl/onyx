@@ -9,6 +9,9 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 ### Changed
 - `onyx scan`'s total is what `onyx clean` can free right now. Caches of running programs are still listed, with the program's name, and a second line says how much closing them would add. `--json` has `in_use` and, per rule, `in_use_by`; `total` is unchanged.
 
+### Security
+- `serde_json` is updated to a version without RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 (onyx doesn't use the features they need), and `serde` from a version withdrawn from crates.io.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
