@@ -14,6 +14,7 @@ use onyx::fingerprint::{self, Verified};
 use onyx::install;
 use onyx::installer;
 use onyx::optimize;
+use onyx::overview;
 use onyx::page::Page;
 use onyx::pick;
 use onyx::processes;
@@ -57,6 +58,9 @@ struct Cli {
 enum Command {
     /// Show how much space onyx could free, without changing anything (the default).
     Scan,
+    /// Compare what `clean`, `purge` and `installer` could free, largest first. Changes
+    /// nothing.
+    Overview,
     /// Free the space `scan` shows: preview first, then ask, then clean.
     Clean(CleanArgs),
     /// Remove build folders (target, node_modules, .venv…) of projects under purge_paths:
@@ -335,6 +339,16 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     // SC-09
     match &cli.command {
         None | Some(Command::Scan) => run_scan(cli, &startup),
+        // OV-01
+        Some(Command::Overview) => {
+            let overview = overview::overview(&startup)?;
+            if cli.json {
+                println!("{}", serde_json::to_string(&overview)?);
+            } else {
+                print!("{}", colour().show(&overview));
+            }
+            Ok(ExitCode::from(overview.exit_code()))
+        }
         Some(Command::Clean(args)) => run_clean(cli, args, &startup),
         Some(Command::Purge(args)) => run_purge(cli, args, &startup),
         Some(Command::Installer(args)) => run_installer(cli, args, &startup),
@@ -472,13 +486,7 @@ fn run_purge(
             return Ok(ExitCode::from(2));
         }
     };
-    let home = &startup.env.dirs.home;
-    let roots: Vec<_> = startup
-        .config
-        .purge_paths
-        .iter()
-        .map(|path| path.resolve(home))
-        .collect();
+    let roots = purge::roots(startup);
     // PG-01
     if roots.is_empty() {
         warn(
@@ -983,7 +991,20 @@ fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let banner = onyx::banner::for_terminal().unwrap_or_default();
     let mut selected = 0;
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    while let Some(entry) = onyx::menu::pick(&banner, home.as_deref(), &mut selected)? {
+    while let Some(mut entry) = onyx::menu::pick(&banner, home.as_deref(), &mut selected)? {
+        // OV-05
+        if entry == onyx::menu::Entry::Overview {
+            match open_overview(cli) {
+                Ok(Some(picked)) => entry = picked,
+                Ok(None) => continue,
+                Err(error) => {
+                    let page = Page::default();
+                    page.add(&format!("onyx: {error}\n"));
+                    page.read()?;
+                    continue;
+                }
+            }
+        }
         let mut args: Vec<std::ffi::OsString> = vec!["onyx".into()];
         for (on, flag) in [
             (cli.dry_run, "--dry-run"),
@@ -1028,6 +1049,16 @@ fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         std::io::stdin().lock().read_line(&mut String::new())?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// OV-05
+fn open_overview(cli: &Cli) -> Result<Option<onyx::menu::Entry>, Box<dyn std::error::Error>> {
+    let startup = startup::start(
+        cli.requested(),
+        |name| std::env::var_os(name),
+        rustix::process::geteuid(),
+    )?;
+    overview::pick(&startup)
 }
 
 /// MN-03: the app to uninstall, asked on a normal line. `None` when left empty.

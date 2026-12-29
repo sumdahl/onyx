@@ -72,3 +72,4 @@ What this spec deliberately leaves out.
 | 021 | [Packages: AUR, `.deb` and crates.io](021-packaging.md) | PK | Implemented |
 | 022 | [Fingerprint confirmation](022-fingerprint.md) | FP | Implemented |
 | 023 | [Colour and layout](023-look.md) | LK | Accepted |
+| 024 | [`onyx overview`](024-overview.md) | OV | Implemented |

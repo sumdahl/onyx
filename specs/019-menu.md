@@ -18,7 +18,8 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
 ```text
 <banner>
 
-❯ Scan        what could be freed (changes nothing)
+❯ Overview    the biggest things onyx can free
+  Scan        what could be freed (changes nothing)
   Clean       caches and other regenerable data
   Purge       build folders of your projects
   Installers  old installers in Downloads and Desktop
@@ -37,7 +38,7 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
 
 - **MN-01** A bare `onyx`, with stdin and stdout both terminals and no `--json`, opens the menu. Otherwise a bare `onyx` is `onyx scan`, as before. This replaces BN-02's "bare `onyx` run" with "the menu".
 - **MN-02** The menu is drawn full screen, laid out as LK-08 says, with onyx's terminal code: raw mode, the alternate screen, redrawn to fit, and the terminal always restored (AN-15, AN-16). `j`/`k` and the arrow keys move, Enter runs, `q`, Esc and Ctrl-C quit with exit 0.
-- **MN-03** Running an entry leaves the full screen first, then runs exactly `onyx <command>` with the global flags the menu was started with (`--dry-run`, `--live`, `--yes`), through the same code as the command line: the same preview, dry run and question. `Uninstall` first asks for the app's name on a normal line; an empty name goes back to the menu, and a bad one gets UN-01's error. `Clean` is `clean --pick` (CN-14). `Analyze` opens the browser on `~`; `Status` opens `status --watch`.
+- **MN-03** Running an entry leaves the full screen first, then runs exactly `onyx <command>` with the global flags the menu was started with (`--dry-run`, `--live`, `--yes`), through the same code as the command line: the same preview, dry run and question. `Uninstall` first asks for the app's name on a normal line; an empty name goes back to the menu, and a bad one gets UN-01's error. `Overview` opens the list of 024 (OV-05). `Clean` is `clean --pick` (CN-14). `Analyze` opens the browser on `~`; `Status` opens `status --watch`.
 - **MN-04** After a command that isn't shown inside the menu (MN-06) ends, onyx prints its exit code if it wasn't 0 and waits for Enter, then shows the menu again. The menu's own exit code is 0.
 - **MN-05** The menu itself changes nothing and runs nothing until Enter.
 - **MN-06** `Scan`, `Clean`, `Purge`, `Installers` and `History` show their reports inside the menu: a full-screen page that scrolls (arrows, `j`/`k`, Page Up/Down, Space, `g`/`G`), wraps long lines, and says which lines are on screen when they don't all fit. Enter, `q`, Esc or Ctrl-C goes back to the menu. The page has what the command would print on stdout and stderr, errors and a non-zero exit code included. `Analyze` and `Status` have screens of their own. `Uninstall`, `System` and `Optimize` run on the normal screen, because `sudo` and the package managers ask there.

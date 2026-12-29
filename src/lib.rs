@@ -12,6 +12,7 @@ pub mod install;
 pub mod installer;
 pub mod menu;
 pub mod optimize;
+pub mod overview;
 pub mod page;
 pub mod pick;
 pub mod processes;

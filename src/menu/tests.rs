@@ -40,7 +40,8 @@ fn mn_03_each_entry_runs_its_own_command() {
     assert_eq!(
         args,
         [
-            &["scan"][..],
+            &["overview"][..],
+            &["scan"],
             &["clean", "--pick"],
             &["purge"],
             &["installer"],
@@ -60,7 +61,7 @@ fn mn_02_lk_08_the_screen_fits_and_marks_the_choice() {
     let view = |colour| View {
         banner: &["ART", "tagline"],
         disk: Some(Disk { used: 82, free: 18 }),
-        selected: 1,
+        selected: 2,
         colour,
     };
     let row = |lines: &[String], what: &str| lines.iter().position(|l| l.contains(what)).unwrap();
@@ -80,15 +81,18 @@ fn mn_02_lk_08_the_screen_fits_and_marks_the_choice() {
     assert!(tall.last().unwrap().contains("Enter run"));
     assert!(!tall.concat().contains('\x1b'), "LK-01");
 
-    let shorter = view(Colour::Off).lines(80, 18);
+    let shorter = view(Colour::Off).lines(80, 19);
     assert_eq!(shorter[0], "ART", "the gaps go first");
-    assert!(shorter.len() <= 18, "{shorter:?}");
-    let small = view(Colour::On).lines(30, 15);
+    assert!(shorter.len() <= 19, "{shorter:?}");
+    let small = view(Colour::On).lines(30, 16);
     assert!(
         !small.concat().contains("ART"),
         "then the banner: {small:?}"
     );
-    assert!(small.len() <= 15, "{small:?}");
+    assert!(small.len() <= 16, "{small:?}");
+    let tiny = view(Colour::Off).lines(30, 14);
+    assert!(!tiny.concat().contains("Home disk"), "then the disk");
+    assert!(tiny.len() <= 14, "{tiny:?}");
     for line in &small {
         assert_eq!(&style::cut(line, 30), line, "too wide");
     }
