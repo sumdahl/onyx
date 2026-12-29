@@ -25,3 +25,14 @@ fn lk_08_coloured_text_is_cut_by_what_shows() {
     assert_eq!(cut("\x1b[31mabcdef\x1b[0m", 3), "\x1b[31mabc\x1b[0m");
     assert_eq!(cut("\x1b[31mabc\x1b[0m", 3), "\x1b[31mabc\x1b[0m");
 }
+
+#[test]
+fn mn_06_wrapping_keeps_colours_and_drops_other_control_codes() {
+    assert_eq!(wrap("abcdef\n\ngh", 4), ["abcd", "ef", "", "gh"]);
+    assert_eq!(
+        wrap("\x1b[32mabcd\x1b[0m", 4),
+        ["\x1b[32mabcd\x1b[0m"],
+        "codes have no width"
+    );
+    assert_eq!(wrap("a\x1b[2Jb\x07\r\tc", 20), ["ab c"]);
+}

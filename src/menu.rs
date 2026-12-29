@@ -92,6 +92,17 @@ impl Entry {
     }
 }
 
+impl Entry {
+    /// MN-06: whether its report is shown inside the menu. The others have a screen of
+    /// their own, or start programs that ask on the terminal (sudo, package managers).
+    pub fn stays_inside(self) -> bool {
+        matches!(
+            self,
+            Self::Scan | Self::Clean | Self::Purge | Self::Installers | Self::History
+        )
+    }
+}
+
 /// MN-02
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Key {
