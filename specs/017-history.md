@@ -34,6 +34,7 @@ Prefix: HI
 - **HI-08** With stdin and stdout both terminals, and without `--json` or `--list`, `onyx history` opens a full screen: a heading per day with what was freed that day, then its entries, newest first. The time is shown once per minute, paths start from `~`, and the commands onyx runs itself have short names ("Pacman cache, old versions" for `paccache -rk2`). Others are shown without `sudo` and the program's folder. It shows every entry unless `--limit` is given; `--since` works as in HI-04. Otherwise the listing of HI-02 is printed, unchanged.
 - **HI-09** Enter shows the chosen entry in full: date and time, what happened, the whole path or command line, its exit status and size. Enter, `h`, `q` or Esc goes back.
 - **HI-10** The arrows, `j`/`k`, `g`/`G`, Page Up and Page Down move; `q`, Esc and Ctrl-C leave, with HI-06's exit code. The screen fits any size, on onyx's terminal code (AN-15, AN-16).
+- **HI-11** `c` copies the chosen entry's path, or its whole command line (specs/027-copy.md).
 
 ## Test strategy
 

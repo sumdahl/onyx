@@ -75,3 +75,4 @@ What this spec deliberately leaves out.
 | 024 | [`onyx overview`](024-overview.md) | OV | Implemented |
 | 025 | [`onyx restore`](025-restore.md) | RS | Implemented |
 | 026 | [`onyx remind`](026-remind.md) | RM | Implemented |
+| 027 | [Copy](027-copy.md) | CP | Implemented |

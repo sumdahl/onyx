@@ -102,7 +102,7 @@ onyx optimize --dry-run            # what nothing needs any more
 onyx optimize --only pacman-orphans
 ```
 
-`onyx history` shows what onyx has done, newest first: each item it trashed or deleted, and each command it ran, with sizes, from its operation log. It only reads. On a terminal it opens a screen grouped by day, with Enter for the full details; `--list` prints the listing instead. `--limit N` (the listing shows 50 by default), `--all`, `--since YYYY-MM-DD`, `--json`.
+`onyx history` shows what onyx has done, newest first: each item it trashed or deleted, and each command it ran, with sizes, from its operation log. It only reads. On a terminal it opens a screen grouped by day, with Enter for the full details; `--list` prints the listing instead. `c` copies the chosen path or command, as in `onyx analyze` (in tmux, this needs `set-clipboard on`). `--limit N` (the listing shows 50 by default), `--all`, `--since YYYY-MM-DD`, `--json`.
 
 ```sh
 onyx history --since 2026-10-01    # this month's removals

@@ -75,7 +75,7 @@ Prefix: OP
 
 ### Health (#50)
 - **OP-15** The checks come last. They only read: no `sudo`, no live command, nothing in the question or the log. They show in every run, dry or live, and `--only`/`--skip` pick them by id. A run with only checks asks nothing.
-- **OP-16** `failed-units` lists each failed unit's name from both queries, marked "(user)" for the user's own, and ends with `systemctl status <unit>` and `journalctl -b -u <unit>` as where to look. With none it says "no failed units". A query that fails is reported, and the other still runs.
+- **OP-16** `failed-units` lists each failed unit's name from both queries, marked "(user)" for the user's own, each followed by the whole command to look closer, ready to paste (`systemctl status bad.service`, with `--user` for the user's own). With none it says "no failed units". A query that fails is reported, and the other still runs.
 - **OP-17** `smart` checks each whole disk in `/sys/block` except virtual ones (`loop`, `ram`, `zram`, `dm-`, `md`, `sr`, `fd`, `nbd`), whose names are only ASCII letters and digits. It runs `smartctl -H /dev/<disk>` once per disk, with no other arguments.
 - **OP-18** A disk's line is "passed" when smartctl says `PASSED` or `OK`, "FAILING" when it says `FAILED` or its exit status has bit 3 (disk failing) set, "needs root" when it couldn't open the device (bit 1) with the exact `sudo smartctl -H /dev/<disk>` to run yourself, and otherwise "no SMART data". onyx never runs smartctl through `sudo`.
 - **OP-19** A failed unit or a failing disk is reported, not fixed. The exit code is unchanged by what the checks find (P-13 counts what onyx did, not the machine's state).

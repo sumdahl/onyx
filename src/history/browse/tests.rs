@@ -97,3 +97,19 @@ fn hi_08_an_empty_history_says_so() {
     let text = browser.lines(80, 24, Colour::Off).join("\n");
     assert!(text.contains("Nothing yet."), "{text}");
 }
+
+#[test]
+fn hi_11_c_copies_the_path_or_the_whole_command() {
+    let mut browser = browser(LOG);
+    let copy = |text: &str| Effect::Copy(text.to_owned());
+    assert_eq!(browser.press(Key::Copy), copy("/h/Downloads/a.iso"));
+    browser.press(Key::Down);
+    browser.press(Key::Open);
+    assert_eq!(browser.press(Key::Copy), copy("npm cache clean"));
+    let text = browser.lines(80, 24, Colour::Off).join("\n");
+    assert!(text.contains("Sent to the clipboard."), "{text}");
+    assert!(
+        text.contains("npm cache clean"),
+        "still on the details: {text}"
+    );
+}

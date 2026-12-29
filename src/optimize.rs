@@ -414,13 +414,12 @@ fn check(task: &Task, search_path: &[PathBuf], sys_block: &Path) -> Vec<String> 
 
 const SYSTEMCTL_FAILED: &str = "systemctl --failed --plain --no-legend";
 
-/// OP-16: each failed unit, the user's marked, then where to look closer.
+/// OP-16: each failed unit, the user's marked, each with the command to look closer.
 fn failed_unit_lines(
     system: Option<(Option<i32>, String)>,
     user: Option<(Option<i32>, String)>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut units = 0;
     for (answer, scope, mark) in [(system, "", ""), (user, " --user", " (user)")] {
         match answer {
             Some((Some(0), stdout)) => {
@@ -429,7 +428,8 @@ fn failed_unit_lines(
                     .filter_map(|line| line.split_whitespace().next())
                 {
                     lines.push(format!("{unit}{mark}"));
-                    units += 1;
+                    let unit = crate::terminal::shell_word(unit);
+                    lines.push(format!("  look closer: systemctl{scope} status {unit}"));
                 }
             }
             Some((exit, _)) => {
@@ -439,12 +439,7 @@ fn failed_unit_lines(
             None => lines.push(format!("`{SYSTEMCTL_FAILED}{scope}` didn't run")),
         }
     }
-    if units > 0 {
-        lines.push(
-            "look closer: systemctl status <unit>, journalctl -b -u <unit> (--user for yours)"
-                .to_owned(),
-        );
-    } else if lines.is_empty() {
+    if lines.is_empty() {
         lines.push("no failed units".to_owned());
     }
     lines

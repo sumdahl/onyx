@@ -11,7 +11,7 @@ use super::{Action, Entry, Outcome, Shown};
 use crate::analyze::{Key, keys};
 use crate::scan::human_size;
 use crate::style::{self, Colour, Tone};
-use crate::terminal::Screen;
+use crate::terminal::{COPIED, NOT_COPIED, Screen, copyable, shell_word};
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +30,8 @@ enum Line {
 #[derive(Debug, PartialEq, Eq)]
 enum Effect {
     Redraw,
+    /// HI-11: the clipboard gets this.
+    Copy(String),
     Quit,
 }
 
@@ -44,6 +46,8 @@ struct Browser {
     top: usize,
     rows: usize,
     details: bool,
+    /// HI-11: said instead of the keys until the next key.
+    message: Option<&'static str>,
 }
 
 impl Browser {
@@ -58,10 +62,15 @@ impl Browser {
             top: 0,
             rows: 1,
             details: false,
+            message: None,
         }
     }
 
     fn press(&mut self, key: Key) -> Effect {
+        self.message = None;
+        if key == Key::Copy {
+            return self.copy();
+        }
         if self.details {
             // Any of these goes back to the list.
             if matches!(key, Key::Open | Key::Back | Key::Quit) {
@@ -84,6 +93,26 @@ impl Browser {
         Effect::Redraw
     }
 
+    /// HI-11: the chosen entry's path, or its command line.
+    fn copy(&mut self) -> Effect {
+        let Some(entry) = self.shown.entries.get(self.selected) else {
+            return Effect::Redraw;
+        };
+        let text = match &entry.action {
+            Action::Item { path, .. } => path.clone(),
+            Action::Command { command, .. } => {
+                let words: Vec<String> = command.iter().map(|word| shell_word(word)).collect();
+                words.join(" ")
+            }
+        };
+        if let Some(text) = copyable(text) {
+            self.message = Some(COPIED);
+            return Effect::Copy(text);
+        }
+        self.message = Some(NOT_COPIED);
+        Effect::Redraw
+    }
+
     fn lines(&mut self, width: usize, height: usize, colour: Colour) -> Vec<String> {
         let mut lines = vec![self.title(colour), String::new()];
         self.rows = height.saturating_sub(CHROME).max(1);
@@ -91,7 +120,7 @@ impl Browser {
             let entry = &self.shown.entries[self.selected];
             let details = entry.details(&self.tz, width.saturating_sub(4), colour);
             lines.extend(details.into_iter().take(self.rows));
-            "  Enter back"
+            "  Enter back  ·  c copy"
         } else {
             self.scroll();
             let list = self.layout.iter().skip(self.top).take(self.rows);
@@ -99,10 +128,13 @@ impl Browser {
             if self.shown.entries.is_empty() {
                 lines.push("  Nothing yet.".to_owned());
             }
-            "  ↑↓ move  ·  Enter details  ·  q back"
+            "  ↑↓ move  ·  Enter details  ·  c copy  ·  q back"
         };
         lines.resize(height.saturating_sub(1).max(2), String::new());
-        lines.push(colour.paint(Tone::Dim, keys));
+        let last = self
+            .message
+            .map_or(keys.to_owned(), |message| format!("  {message}"));
+        lines.push(colour.paint(Tone::Dim, &last));
         lines.iter().map(|line| style::cut(line, width)).collect()
     }
 
@@ -347,8 +379,10 @@ pub fn browse(shown: Shown, home: &Path) -> io::Result<()> {
             bytes => keys(bytes),
         };
         for key in typed {
-            if browser.press(key) == Effect::Quit {
-                return Ok(());
+            match browser.press(key) {
+                Effect::Redraw => {}
+                Effect::Copy(text) => screen.copy(&text)?,
+                Effect::Quit => return Ok(()),
             }
         }
     }

@@ -42,6 +42,7 @@ The browser is a full-screen view over the same walk. It's written in onyx: raw 
 - **AN-11** While the walk runs, the screen shows a progress line (folders and bytes counted so far). `q` or Ctrl-C stops the walk and leaves.
 - **AN-12** The screen shows the current folder's total and path, a line with the order, the marks and the number of items, then its entries largest first: size (`+` if partial), share of the folder, a bar, and the name. One entry is selected, marked `❯`. Entries under 1 % of the folder are dimmed, and a bar with nothing in it isn't drawn. The last line shows the keys. Under 12 lines high, the second line and the gaps go.
 - **AN-25** On btrfs, the screen and the listing say that sizes are before compression: the filesystem reports them so, and they can add up to more than the disk has used.
+- **AN-26** `c` copies the selected entry's full path (specs/027-copy.md).
 - **AN-13** Keys: `j`/`k`/↓/↑ move, `g`/`G`/Home/End jump to the first or last entry, PgUp/PgDn move a screen, `l`/→/Enter open a folder, `h`/←/Backspace go up to the parent (never above the starting folder), `s` switches between size and name order, `r` measures the current folder again, `?` shows the keys, and `q` leaves.
 - **AN-14** The browser changes nothing, except through AN-18 to AN-24.
 - **AN-15** Leaving the browser in any way (`q`, Ctrl-C, an error, a panic) restores the terminal: cooked mode, the cursor shown, and the normal screen back.
