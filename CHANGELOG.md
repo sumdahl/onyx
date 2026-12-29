@@ -6,6 +6,8 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
 - `onyx remind`: a desktop notification when your home disk is 90% full (`--at` changes that). `--on` has systemd check daily and `--off` stops it. It never cleans anything. Spec: `specs/026-remind.md`.
 - `onyx restore`, also in the menu: put back what onyx moved to the trash. Choose from a list or name the paths; it never overwrites anything. `onyx history` shows what was restored. Spec: `specs/025-restore.md`.
