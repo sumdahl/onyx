@@ -447,7 +447,7 @@ fn run_uninstall(
     args: &UninstallArgs,
     startup: &Startup,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let app = match AppName::try_from(args.app.as_str()) {
+    let app = match args.app.parse::<AppName>() {
         Ok(app) => app,
         Err(why) => {
             eprintln!("onyx: {why}; nothing changed");
