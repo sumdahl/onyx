@@ -6,6 +6,9 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Changed
+- `onyx analyze` is faster and lighter on the CPU: it no longer looks up every file's full path again, and uses at most 6 threads.
+
 ### Fixed
 - `onyx history` counted what `onyx system` freed once per command, so a pacman cache cleanup showed twice. Each command is now logged with what it freed itself. Entries already in the log stay as they are.
 

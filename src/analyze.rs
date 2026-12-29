@@ -21,6 +21,10 @@ mod tests;
 
 pub use terminal::browse;
 
+/// AN-04: more threads than this mostly wait for each other in the kernel. On a 12-thread
+/// laptop, 6 were as fast as 12 for about half the CPU time.
+const MAX_THREADS: usize = 6;
+
 /// AN-07: entries shown per level without `--all`.
 const SHOWN: usize = 20;
 
@@ -109,7 +113,7 @@ fn walk(root: &Path, depth: usize, progress: &Progress) -> Result<Node, AnalyzeE
     if !meta.is_dir() {
         return Err(AnalyzeError::NotADirectory(root.to_owned()));
     }
-    let spare = std::thread::available_parallelism().map_or(0, |n| n.get() - 1);
+    let spare = std::thread::available_parallelism().map_or(0, |n| n.get().min(MAX_THREADS) - 1);
     let walker = Walker {
         dev: meta.dev(),
         spare: AtomicUsize::new(spare),
@@ -164,9 +168,10 @@ impl Walker<'_> {
                 node.partial = true;
                 continue;
             };
-            let child_path = entry.path();
             let child_name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(meta) = fs::symlink_metadata(&child_path) else {
+            // AN-02, AN-04: the entry itself, never a symlink's target, looked up from the
+            // open folder instead of from `/` again.
+            let Ok(meta) = entry.metadata() else {
                 node.partial = true;
                 continue;
             };
@@ -175,7 +180,7 @@ impl Walker<'_> {
             match kind {
                 EntryKind::Dir => {
                     let below = depth.saturating_sub(1);
-                    pending.push(self.subdir(scope, child_path, child_name, bytes, below));
+                    pending.push(self.subdir(scope, entry.path(), child_name, bytes, below));
                     continue;
                 }
                 EntryKind::Mount => {
@@ -266,7 +271,7 @@ pub(crate) fn files(dir: &Path, dev: u64) -> Vec<Node> {
     entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
-            let meta = fs::symlink_metadata(entry.path()).ok()?;
+            let meta = entry.metadata().ok()?;
             let name = entry.file_name().to_string_lossy().into_owned();
             match kind_of(&meta, dev) {
                 EntryKind::Dir => None,
