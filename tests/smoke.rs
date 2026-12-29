@@ -2821,11 +2821,11 @@ fn mn_01_mn_02_the_menu_opens_on_a_terminal_and_q_restores_it() {
     }
     let home = Home::new();
     let before = snapshot(&home.path);
-    let Some((code, screen)) = onyx_pty(&home, "", &["j", "q"], &[]) else {
+    let Some((code, screen)) = onyx_pty(&home, "", &["jj", "q"], &[]) else {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
-    assert!(screen.contains("❯ Clean"), "j moved to Clean: {screen}");
+    assert!(screen.contains("❯ Clean"), "jj moved to Clean: {screen}");
     assert!(screen.contains("Enter run"), "{screen}");
     assert!(restored(&screen), "{screen:?}");
     assert_eq!(snapshot(&home.path), before, "MN-05");
@@ -2842,7 +2842,7 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     let before = snapshot(&home.path);
 
     // Clean, under --dry-run: the checklist, the preview, the dry-run stop, Enter, then quit.
-    let keys = ["j", "\r", "\r", "\r", "q"];
+    let keys = ["jj", "\r", "\r", "\r", "q"];
     let Some((code, screen)) = onyx_pty(&home, "--dry-run", &keys, &[]) else {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
@@ -2861,7 +2861,7 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     assert_eq!(snapshot(&home.path), before);
 
     // Uninstall with an empty name goes straight back.
-    let keys = ["jjjj", "\r", "\r", "q"];
+    let keys = ["jjjjj", "\r", "\r", "q"];
     let (code, screen) = onyx_pty(&home, "", &keys, &[]).unwrap();
     assert_eq!(code, Some(0), "{screen}");
     assert!(screen.contains("App to uninstall"), "{screen}");
@@ -2878,7 +2878,7 @@ fn mn_06_mn_07_mn_08_clean_asks_and_reports_inside_the_menu() {
     let junk = home.file("junk/a", 4096);
 
     // Clean, the ticked list, then Enter: the default answer is no.
-    let Some((code, screen)) = onyx_pty(&home, "", &["j", "\r", "\r", "\r", "q"], &[]) else {
+    let Some((code, screen)) = onyx_pty(&home, "", &["jj", "\r", "\r", "\r", "q"], &[]) else {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
@@ -2887,7 +2887,7 @@ fn mn_06_mn_07_mn_08_clean_asks_and_reports_inside_the_menu() {
     assert!(restored(&screen), "{screen:?}");
 
     // The same with `y`, then back from the result.
-    let keys = ["j", "\r", "\r", "y", "\r", "q"];
+    let keys = ["jj", "\r", "\r", "y", "\r", "q"];
     let (code, screen) = onyx_pty(&home, "", &keys, &[]).unwrap();
     assert_eq!(code, Some(0), "{screen}");
     let asked = screen.find("Clean all of the above?").expect(&screen);
@@ -2895,6 +2895,69 @@ fn mn_06_mn_07_mn_08_clean_asks_and_reports_inside_the_menu() {
     assert!(asked < freed, "{screen}");
     assert!(!exists(&junk), "{screen}");
     assert!(restored(&screen), "{screen:?}");
+}
+
+#[test]
+fn ov_01_ov_02_ov_04_p_05_overview_compares_the_three_and_changes_nothing() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let (home, _, _, _) = purge_home();
+    home.rules(PLAIN_JUNK_RULE);
+    home.file("junk/a", 4 * 1024 * 1024);
+    home.file("Downloads/old.iso", 8 * 1024 * 1024);
+    backdate(&home, "Downloads/old.iso");
+    let before = snapshot(&home.path);
+
+    let out = home.onyx(&["overview"], &[]);
+    let text = stdout(&out);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let at = |what: &str| text.find(what).expect(&text);
+    assert!(at("Old installers") < at("Caches"), "{text}");
+    assert!(at("Caches") < at("Project build folders"), "{text}");
+    for command in ["onyx clean", "onyx purge", "onyx installer"] {
+        assert!(text.contains(command), "{text}");
+    }
+    assert!(
+        text.contains("8.0 MiB") && text.contains("4.0 MiB"),
+        "{text}"
+    );
+
+    let json: serde_json::Value =
+        serde_json::from_slice(&home.onyx(&["overview", "--json"], &[]).stdout).unwrap();
+    assert_eq!(json["lines"][0]["id"], "installers");
+    assert_eq!(json["lines"][1]["command"], "onyx clean");
+    assert_eq!(json["partial"], false);
+    let sum: u64 = json["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["bytes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(json["total"], sum);
+    assert!(json["lines"][2]["bytes"].as_u64().unwrap() > 0, "{json}");
+    assert_eq!(snapshot(&home.path), before);
+}
+
+#[test]
+fn ov_03_ov_05_the_menus_overview_opens_the_picked_command() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(PLAIN_JUNK_RULE);
+    home.file("junk/a", 4096);
+    let before = snapshot(&home.path);
+    // Overview, its first line (caches), leave the checklist, quit.
+    let Some((code, screen)) = onyx_pty(&home, "", &["\r", "\r", "q", "q"], &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("What onyx can free"), "{screen}");
+    assert!(screen.contains("set purge_paths"), "{screen}");
+    assert!(screen.contains("Choose what to clean"), "{screen}");
+    assert!(restored(&screen), "{screen:?}");
+    assert_eq!(snapshot(&home.path), before);
 }
 
 /// A signed fake release `v9.9.9` for `onyx update`, built with a test key, real `tar`,

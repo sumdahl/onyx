@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::rules::{Category, Findings, Kind, Match, Rule, RuleId, SkipReason, Skipped, find_tool};
 use crate::safe_delete::{Candidate, Errno, Mode};
+use crate::startup::Startup;
 
 #[cfg(test)]
 mod tests;
@@ -118,6 +119,16 @@ pub fn rules() -> Vec<Rule> {
             requires: Vec::new(),
             opt_in: false,
         })
+        .collect()
+}
+
+/// PG-01: the `purge_paths` of the config.
+pub fn roots(startup: &Startup) -> Vec<PathBuf> {
+    startup
+        .config
+        .purge_paths
+        .iter()
+        .map(|path| path.resolve(&startup.env.dirs.home))
         .collect()
 }
 

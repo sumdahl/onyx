@@ -7,6 +7,7 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 ## [Unreleased]
 
 ### Added
+- `onyx overview`, also first in the menu: caches, project build folders and old installers side by side, largest first. In the menu, Enter opens the command for that line. Spec: `specs/024-overview.md`.
 - `onyx clean --pick`, which the menu's `Clean` now opens: a checklist of what can be cleaned, with sizes. Opt-in rules (Maven) start unticked; a cache whose program is running can't be ticked and says what to close; `r` checks again. The usual preview and question follow. What you leave unticked is remembered for next time (Maven always starts unticked).
 
 ### Changed

@@ -13,6 +13,7 @@ mod tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
+    Overview,
     Scan,
     Clean,
     Purge,
@@ -27,7 +28,8 @@ pub enum Entry {
 }
 
 impl Entry {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
+        Self::Overview,
         Self::Scan,
         Self::Clean,
         Self::Purge,
@@ -43,6 +45,7 @@ impl Entry {
 
     fn label(self) -> &'static str {
         match self {
+            Self::Overview => "Overview",
             Self::Scan => "Scan",
             Self::Clean => "Clean",
             Self::Purge => "Purge",
@@ -59,6 +62,7 @@ impl Entry {
 
     fn about(self) -> &'static str {
         match self {
+            Self::Overview => "the biggest things onyx can free",
             Self::Scan => "what could be freed (changes nothing)",
             Self::Clean => "caches and other regenerable data",
             Self::Purge => "build folders of your projects",
@@ -77,6 +81,7 @@ impl Entry {
     /// home folder after these.
     pub fn args(self) -> &'static [&'static str] {
         match self {
+            Self::Overview => &["overview"],
             Self::Scan => &["scan"],
             Self::Clean => &["clean", "--pick"],
             Self::Purge => &["purge"],
@@ -225,15 +230,21 @@ struct View<'a> {
 }
 
 impl View<'_> {
-    /// MN-02, LK-08: everything when there's room; the gaps go first, then the banner.
+    /// MN-02, LK-08: everything when there's room; the gaps go first, then the banner,
+    /// then the disk.
     fn lines(&self, width: usize, height: usize) -> Vec<String> {
         let banner_fits = self
             .banner
             .iter()
             .all(|line| style::cut(line, width) == *line);
         let mut lines = Vec::new();
-        for (banner, gaps) in [(true, true), (true, false), (false, false)] {
-            lines = self.compose(banner && banner_fits, gaps);
+        for (banner, gaps, disk) in [
+            (true, true, true),
+            (true, false, true),
+            (false, false, true),
+            (false, false, false),
+        ] {
+            lines = self.compose(banner && banner_fits, gaps, disk);
             if lines.len() <= height {
                 break;
             }
@@ -241,13 +252,13 @@ impl View<'_> {
         lines.iter().map(|line| style::cut(line, width)).collect()
     }
 
-    fn compose(&self, banner: bool, gaps: bool) -> Vec<String> {
+    fn compose(&self, banner: bool, gaps: bool, disk: bool) -> Vec<String> {
         let mut lines = Vec::new();
         if banner {
             lines.extend(self.banner.iter().map(|line| (*line).to_owned()));
             lines.push(String::new());
         }
-        if let Some(disk) = self.disk {
+        if let Some(disk) = self.disk.filter(|_| disk) {
             lines.push(disk.line(self.colour));
             lines.push(String::new());
         }

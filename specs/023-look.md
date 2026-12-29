@@ -22,7 +22,7 @@ onyx's output is easy to take in at a glance: the big numbers stand out, the det
 - **LK-05** A rule's line is its name, its size and at most a short note. Cleanup commands are listed in full below the rules, under `Runs these commands`, so long ones don't wrap the table.
 - **LK-06** A cleanup tool's own output is shown only when the tool fails. While it runs, onyx names the command.
 - **LK-07** The result marks each rule `✓` or `✗`, and ends with the total freed and the names of the rules that weren't finished.
-- **LK-08** The menu groups its entries, highlights the chosen one, and shows how full the home folder's disk is. A short terminal loses the gaps first, then the banner; no line is wider than the terminal.
+- **LK-08** The menu groups its entries, highlights the chosen one, and shows how full the home folder's disk is. A short terminal loses the gaps first, then the banner, then the disk; no line is wider than the terminal.
 
 ## Test strategy
 
