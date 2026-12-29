@@ -24,11 +24,12 @@ pub enum Entry {
     System,
     Optimize,
     History,
+    Restore,
     Quit,
 }
 
 impl Entry {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Overview,
         Self::Scan,
         Self::Clean,
@@ -40,6 +41,7 @@ impl Entry {
         Self::System,
         Self::Optimize,
         Self::History,
+        Self::Restore,
         Self::Quit,
     ];
 
@@ -56,6 +58,7 @@ impl Entry {
             Self::System => "System",
             Self::Optimize => "Optimize",
             Self::History => "History",
+            Self::Restore => "Restore",
             Self::Quit => "Quit",
         }
     }
@@ -73,6 +76,7 @@ impl Entry {
             Self::System => "pacman cache, journal, coredumps (sudo)",
             Self::Optimize => "unneeded packages and upkeep (sudo)",
             Self::History => "what onyx has removed",
+            Self::Restore => "put back what onyx moved to the trash",
             Self::Quit => "",
         }
     }
@@ -92,6 +96,7 @@ impl Entry {
             Self::System => &["system"],
             Self::Optimize => &["optimize"],
             Self::History => &["history"],
+            Self::Restore => &["restore"],
             Self::Quit => &[],
         }
     }
@@ -103,7 +108,12 @@ impl Entry {
     pub fn stays_inside(self) -> bool {
         matches!(
             self,
-            Self::Scan | Self::Clean | Self::Purge | Self::Installers | Self::History
+            Self::Scan
+                | Self::Clean
+                | Self::Purge
+                | Self::Installers
+                | Self::History
+                | Self::Restore
         )
     }
 }

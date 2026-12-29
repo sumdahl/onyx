@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 
 use super::Picked;
+use crate::rules::RuleId;
 
 /// The remembered ids; none if there's no file or it can't be read.
 pub fn load(file: &Path) -> BTreeSet<String> {
@@ -16,7 +17,7 @@ pub fn load(file: &Path) -> BTreeSet<String> {
 }
 
 /// Rules that weren't offered, or were in use, keep what was remembered for them.
-pub fn save(file: &Path, picked: &Picked) -> io::Result<()> {
+pub fn save(file: &Path, picked: &Picked<RuleId>) -> io::Result<()> {
     let before = load(file);
     let mut unticked = before.clone();
     for id in &picked.ticked {

@@ -2,26 +2,39 @@
 
 use super::*;
 
-fn row(id: &str, bytes: u64, opt_in: bool, state: State) -> Row {
+fn row(id: &str, bytes: u64, opt_in: bool, state: State) -> Row<RuleId> {
     Row {
         id: RuleId::try_from(id.to_owned()).unwrap(),
         name: format!("{id} cache"),
         bytes,
+        note: if opt_in {
+            "may hold things you can't get back"
+        } else {
+            ""
+        }
+        .to_owned(),
         opt_in,
         state,
     }
 }
 
-fn picker() -> Picker {
-    Picker::new(vec![
+fn picker() -> Picker<RuleId> {
+    let mut rows = vec![
         row("maven", 20, true, State::Unticked),
         row("bun", 30, false, State::Ticked),
-        row("brave", 40, false, State::InUse("brave".to_owned())),
+        row(
+            "brave",
+            40,
+            false,
+            State::Blocked("close brave first".to_owned()),
+        ),
         row("go", 10, false, State::Ticked),
-    ])
+    ];
+    largest_first(&mut rows);
+    Picker::new("Choose what to clean", rows)
 }
 
-fn ticked(picker: &Picker) -> Vec<String> {
+fn ticked(picker: &Picker<RuleId>) -> Vec<String> {
     picker.ticked().map(|row| row.id.to_string()).collect()
 }
 
@@ -66,7 +79,7 @@ fn cn_16_checking_again_keeps_the_ticks_and_frees_a_closed_program() {
     picker.reload(vec![
         row("brave", 40, false, State::Ticked),
         row("bun", 30, false, State::Ticked),
-        row("go", 10, false, State::InUse("go".to_owned())),
+        row("go", 10, false, State::Blocked("close go first".to_owned())),
     ]);
     assert_eq!(
         ticked(&picker),

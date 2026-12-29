@@ -987,3 +987,99 @@ fn lf_02_someone_elses_unlistable_folder_stays_a_failure_and_is_never_changed() 
     assert_eq!(mode(&pkg), 0o111);
     unlock(&pkg);
 }
+
+/// The log's view of what `sb` trashed, for `trashed`.
+fn logged(paths: &[&Path]) -> Vec<Logged> {
+    paths
+        .iter()
+        .map(|path| Logged {
+            path: path.to_path_buf(),
+            time: jiff::Timestamp::now(),
+            bytes: 4096,
+        })
+        .collect()
+}
+
+fn in_trash(sb: &Sandbox, paths: &[&Path]) -> Vec<Trashed> {
+    let ctx = sb.ctx.clone();
+    trashed(&logged(paths), &ctx.data_home, ctx.euid)
+}
+
+#[test]
+fn rs_01_rs_04_rs_06_files_and_folders_go_back_where_they_were() {
+    let sb = Sandbox::new();
+    let file = sb.file("Downloads/my 100% \u{e9}.iso");
+    let inner = sb.file("Downloads/old app/bin");
+    let dir = inner.parent().unwrap().to_path_buf();
+    let other = sb.file("Downloads/other");
+    sb.run_with(&[&file, &dir, &other], Mode::Trash, Execution::Live);
+
+    let items = in_trash(&sb, &[&file, &dir]);
+    assert_eq!(items.len(), 2, "only what the log names: {items:?}");
+    let ctx = sb.ctx.clone();
+    let dry = restore(&items, &ctx, Execution::DryRun).unwrap();
+    assert_eq!(dry, [Ok(()), Ok(())]);
+    assert!(!exists(&file), "a dry run moves nothing");
+
+    let live = restore(&items, &ctx, Execution::Live).unwrap();
+    assert_eq!(live, [Ok(()), Ok(())]);
+    assert!(exists(&file) && exists(&inner) && !exists(&other));
+    assert!(in_trash(&sb, &[&file, &dir]).is_empty());
+    let infos = fs::read_dir(sb.home.join(".local/share/Trash/info")).unwrap();
+    assert_eq!(infos.count(), 1, "only the other item's info is left");
+}
+
+#[test]
+fn rs_04_nothing_is_overwritten_and_no_folder_is_made() {
+    let sb = Sandbox::new();
+    let taken = sb.file("a/taken");
+    let homeless = sb.file("b/homeless");
+    sb.run_with(&[&taken, &homeless], Mode::Trash, Execution::Live);
+    fs::write(&taken, "new").unwrap();
+    fs::remove_dir(homeless.parent().unwrap()).unwrap();
+
+    for execution in [Execution::DryRun, Execution::Live] {
+        for item in in_trash(&sb, &[&taken, &homeless]) {
+            let why = if item.path == taken {
+                NotRestored::Taken
+            } else {
+                NotRestored::NoFolder
+            };
+            let results = restore(&[item], &sb.ctx.clone(), execution).unwrap();
+            assert_eq!(results, [Err(why)]);
+        }
+    }
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "new");
+    assert!(!exists(homeless.parent().unwrap()));
+
+    // A folder swapped for a symlink isn't followed.
+    let elsewhere = sb.file("c/x");
+    symlink(elsewhere.parent().unwrap(), homeless.parent().unwrap()).unwrap();
+    let items = in_trash(&sb, &[&homeless]);
+    let results = restore(&items, &sb.ctx.clone(), Execution::Live).unwrap();
+    assert_eq!(results, [Err(NotRestored::NoFolder)]);
+}
+
+#[test]
+fn rs_01_rs_05_each_copy_is_its_own_item_and_a_changed_one_stays() {
+    let sb = Sandbox::new();
+    let path = sb.file("a/twice");
+    sb.run_with(&[&path], Mode::Trash, Execution::Live);
+    sb.file("a/twice");
+    sb.run_with(&[&path], Mode::Trash, Execution::Live);
+
+    let items = in_trash(&sb, &[&path]);
+    assert_eq!(items.len(), 2);
+    let changed = &items[0];
+    fs::write(changed.location(), "something else entirely").unwrap();
+    let soon = SystemTime::now() + Duration::from_secs(5);
+    fs::File::options()
+        .write(true)
+        .open(changed.location())
+        .unwrap()
+        .set_modified(soon)
+        .unwrap();
+    let results = restore(&items, &sb.ctx.clone(), Execution::Live).unwrap();
+    assert_eq!(results, [Err(NotRestored::Changed), Ok(())]);
+    assert!(exists(&path));
+}

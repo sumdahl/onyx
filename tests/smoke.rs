@@ -2960,6 +2960,88 @@ fn ov_03_ov_05_the_menus_overview_opens_the_picked_command() {
     assert_eq!(snapshot(&home.path), before);
 }
 
+#[test]
+fn rs_02_rs_03_rs_05_rs_06_trashed_installers_come_back() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let empty = home.onyx(&["restore"], &[]);
+    assert!(
+        stdout(&empty).contains("Nothing onyx trashed"),
+        "{}",
+        stdout(&empty)
+    );
+    let iso = home.file("Downloads/a b.iso", 8192);
+    let deb = home.file("Downloads/x.deb", 4096);
+    backdate(&home, "Downloads/a b.iso");
+    backdate(&home, "Downloads/x.deb");
+    assert!(home.onyx(&["installer", "--yes"], &[]).status.success());
+    assert!(!exists(&iso) && !exists(&deb));
+    let before = snapshot(&home.path);
+
+    // Listing, a dry run, no answer and a wrong path change nothing.
+    let list = stdout(&home.onyx(&["restore"], &[]));
+    assert!(list.contains("a b.iso") && list.contains("x.deb"), "{list}");
+    let json: serde_json::Value =
+        serde_json::from_slice(&home.onyx(&["restore", "--json"], &[]).stdout).unwrap();
+    assert_eq!(json["items"].as_array().unwrap().len(), 2, "{json}");
+    let path = iso.to_str().unwrap();
+    let dry = home.onyx(&["restore", path, "--dry-run"], &[]);
+    assert!(dry.status.success() && stdout(&dry).contains("goes back"));
+    assert_eq!(home.onyx(&["restore", path], &[]).status.code(), Some(1));
+    let wrong = home.onyx(&["restore", path, "/no/such", "--yes"], &[]);
+    assert_eq!(wrong.status.code(), Some(1), "{}", stdout(&wrong));
+    assert_eq!(snapshot(&home.path), before, "P-05");
+
+    let out = home.onyx(&["restore", path, "--yes"], &[]);
+    let text = stdout(&out);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        text.find("Preview").unwrap() < text.find("restored").unwrap(),
+        "{text}"
+    );
+    assert!(exists(&iso) && !exists(&deb));
+    let history = stdout(&home.onyx(&["history"], &[]));
+    assert!(history.contains("restored"), "{history}");
+    assert!(
+        history.contains("Freed 12.0 KiB"),
+        "not counted again: {history}"
+    );
+
+    // RS-04, RS-07: a taken place is left alone.
+    home.file("Downloads/x.deb", 10);
+    let out = home.onyx(&["restore", deb.to_str().unwrap(), "--yes"], &[]);
+    assert_eq!(out.status.code(), Some(3), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("something is there now"),
+        "{}",
+        stdout(&out)
+    );
+    assert_eq!(fs::metadata(&deb).unwrap().len(), 10);
+}
+
+#[test]
+fn rs_02_rs_08_a_ticked_item_comes_back_after_y() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let iso = home.file("Downloads/a.iso", 8192);
+    backdate(&home, "Downloads/a.iso");
+    assert!(home.onyx(&["installer", "--yes"], &[]).status.success());
+    // Restore is above Quit, the last entry.
+    let keys = ["jjjjjjjjjjj", "\r", " ", "\r", "y", "\r", "q"];
+    let Some((code, screen)) = onyx_pty(&home, "", &keys, &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("Choose what to put back"), "{screen}");
+    assert!(screen.contains("Put all of the above back?"), "{screen}");
+    assert!(exists(&iso), "{screen}");
+    assert!(restored(&screen), "{screen:?}");
+}
+
 /// A signed fake release `v9.9.9` for `onyx update`, built with a test key, real `tar`,
 /// `sha256sum` and `ssh-keygen`, and served by a fake `curl`. `pack` fills the release's
 /// top folder before the default `onyx` (if it made none), packing and signing; `tamper` changes the release after. `None`

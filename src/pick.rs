@@ -1,8 +1,10 @@
-//! The checklist of `onyx clean --pick` (specs/006-clean.md CN-14 to CN-18): which rules to
-//! clean. It only picks; the usual preview and question follow (P-14).
+//! The checklist of `onyx clean --pick` (specs/006-clean.md CN-14 to CN-18) and `onyx
+//! restore` (specs/025-restore.md). It only picks; the usual preview and question follow
+//! (P-14).
 
 use std::collections::HashMap;
 use std::error::Error;
+use std::hash::Hash;
 use std::io;
 
 use crate::analyze::{Key, keys};
@@ -17,47 +19,61 @@ mod tests;
 
 /// What the user chose.
 #[derive(Debug)]
-pub struct Picked {
-    pub ticked: Vec<RuleId>,
+pub struct Picked<Id> {
+    pub ticked: Vec<Id>,
     /// CN-18: left unticked by choice, so without the opt-in rules and those in use.
-    pub unticked: Vec<RuleId>,
+    pub unticked: Vec<Id>,
 }
 
 /// CN-15
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum State {
+pub enum State {
     Ticked,
     Unticked,
-    /// This program is running, so the rule can't be ticked (P-08).
-    InUse(String),
+    /// It can't be ticked, for this reason: a program is running (P-08), say.
+    Blocked(String),
 }
 
-/// One rule in the list.
+/// One line of the list.
 #[derive(Debug, Clone)]
-pub struct Row {
-    id: RuleId,
-    name: String,
-    bytes: u64,
-    opt_in: bool,
-    state: State,
+pub struct Row<Id> {
+    pub id: Id,
+    pub name: String,
+    pub bytes: u64,
+    pub note: String,
+    /// CN-15: an opt-in rule, which `a` never ticks.
+    pub opt_in: bool,
+    pub state: State,
 }
 
-impl Row {
+impl Row<RuleId> {
     /// `ticked` is how the rule starts, if no program is using it.
     pub fn new(rule: &Rule, report: &RuleReport, in_use_by: Option<&str>, ticked: bool) -> Self {
         Self {
             id: rule.id.clone(),
             name: rule.name.clone(),
             bytes: report.bytes,
+            note: if rule.opt_in {
+                "may hold things you can't get back".to_owned()
+            } else {
+                String::new()
+            },
             opt_in: rule.opt_in,
             state: match in_use_by {
-                Some(program) => State::InUse(program.to_owned()),
+                Some(program) => State::Blocked(format!("close {program} first")),
                 None if ticked => State::Ticked,
                 None => State::Unticked,
             },
         }
     }
+}
 
+/// CN-14
+pub fn largest_first<Id>(rows: &mut [Row<Id>]) {
+    rows.sort_by_key(|row| std::cmp::Reverse(row.bytes));
+}
+
+impl<Id> Row<Id> {
     fn line(&self, chosen: bool, width: usize, largest: u64, colour: Colour) -> String {
         const BAR: usize = 12;
         let marker = if chosen {
@@ -68,16 +84,16 @@ impl Row {
         let tick = match self.state {
             State::Ticked => colour.paint(Tone::Good, "[x]"),
             State::Unticked => "[ ]".to_owned(),
-            State::InUse(_) => colour.paint(Tone::Dim, " – "),
+            State::Blocked(_) => colour.paint(Tone::Dim, " – "),
         };
         let bar = match style::filled(self.bytes, largest, BAR) {
             0 => " ".repeat(BAR),
             _ => colour.bar(Tone::Good, self.bytes, largest, BAR),
         };
         let note = match &self.state {
-            State::InUse(program) => colour.paint(Tone::Warn, &format!("close {program} first")),
-            _ if self.opt_in => colour.paint(Tone::Warn, "may hold things you can't get back"),
-            _ => String::new(),
+            State::Blocked(why) => colour.paint(Tone::Warn, why),
+            _ if self.opt_in => colour.paint(Tone::Warn, &self.note),
+            _ => colour.paint(Tone::Dim, &self.note),
         };
         let columns = columns(colour, &self.name, width, self.bytes);
         format!("  {marker} {tick} {columns}  {bar}  {note}")
@@ -95,8 +111,9 @@ enum Effect {
 }
 
 #[derive(Debug)]
-struct Picker {
-    rows: Vec<Row>,
+struct Picker<Id> {
+    title: &'static str,
+    rows: Vec<Row<Id>>,
     selected: usize,
     /// The first row on screen.
     top: usize,
@@ -104,25 +121,20 @@ struct Picker {
     page: usize,
 }
 
-impl Picker {
-    fn new(rows: Vec<Row>) -> Self {
-        let mut picker = Self {
+impl<Id: Clone + Eq + Hash> Picker<Id> {
+    fn new(title: &'static str, rows: Vec<Row<Id>>) -> Self {
+        Self {
+            title,
             rows,
             selected: 0,
             top: 0,
             page: 1,
-        };
-        picker.sort();
-        picker
-    }
-
-    fn sort(&mut self) {
-        self.rows.sort_by_key(|row| std::cmp::Reverse(row.bytes));
+        }
     }
 
     /// CN-16: fresh rows, keeping what the user ticked and unticked.
-    fn reload(&mut self, rows: Vec<Row>) {
-        let before: HashMap<RuleId, State> =
+    fn reload(&mut self, rows: Vec<Row<Id>>) {
+        let before: HashMap<Id, State> =
             self.rows.drain(..).map(|row| (row.id, row.state)).collect();
         self.rows = rows;
         for row in &mut self.rows {
@@ -134,15 +146,14 @@ impl Picker {
                 row.state = old.clone();
             }
         }
-        self.sort();
         self.selected = self.selected.min(self.rows.len().saturating_sub(1));
     }
 
-    fn ticked(&self) -> impl Iterator<Item = &Row> {
+    fn ticked(&self) -> impl Iterator<Item = &Row<Id>> {
         self.rows.iter().filter(|row| row.state == State::Ticked)
     }
 
-    fn picked(&self) -> Picked {
+    fn picked(&self) -> Picked<Id> {
         Picked {
             ticked: self.ticked().map(|row| row.id.clone()).collect(),
             unticked: self
@@ -168,7 +179,7 @@ impl Picker {
                     row.state = match row.state {
                         State::Ticked => State::Unticked,
                         State::Unticked => State::Ticked,
-                        State::InUse(_) => return Effect::Redraw,
+                        State::Blocked(_) => return Effect::Redraw,
                     };
                 }
             }
@@ -207,7 +218,7 @@ impl Picker {
         let name = name_width(self.rows.iter().map(|row| row.name.as_str()));
         let largest = self.rows.iter().map(|row| row.bytes).max().unwrap_or(0);
         let mut lines = vec![
-            colour.paint(Tone::Heading, "  Choose what to clean"),
+            colour.paint(Tone::Heading, &format!("  {}", self.title)),
             String::new(),
         ];
         lines.extend(
@@ -233,16 +244,18 @@ impl Picker {
     }
 }
 
-/// CN-14 to CN-17: shows the list until it's confirmed. `load` measures the rules. `None`
+/// CN-14 to CN-17: shows the list until it's confirmed. `load` measures them, in
+/// the order to show. `None`
 /// when the user leaves; nothing ticked when there's nothing to pick from.
-pub fn pick(
-    mut load: impl FnMut() -> Result<Vec<Row>, Box<dyn Error>>,
-) -> Result<Option<Picked>, Box<dyn Error>> {
+pub fn pick<Id: Clone + Eq + Hash>(
+    title: &'static str,
+    mut load: impl FnMut() -> Result<Vec<Row<Id>>, Box<dyn Error>>,
+) -> Result<Option<Picked<Id>>, Box<dyn Error>> {
     let colour = Colour::on(&io::stdout());
     let screen = Screen::enter()?;
     let measuring = [colour.paint(Tone::Dim, "  Measuring…")];
     screen.draw(&measuring)?;
-    let mut picker = Picker::new(load()?);
+    let mut picker = Picker::new(title, load()?);
     loop {
         if picker.rows.is_empty() {
             return Ok(Some(picker.picked()));
