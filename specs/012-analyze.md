@@ -25,7 +25,7 @@ Prefix: AN
 - **AN-01** Sizes are on-disk (`st_blocks × 512`), and a file with several hard links inside the walk is counted once, for the first path that reaches it (P-12).
 - **AN-02** The walk never follows symlinks (a symlink counts as its own size) and never crosses into another filesystem: a mount point inside is listed with size 0 and marked `mount`.
 - **AN-03** A folder that can't be read, or anything that can't be measured, makes the folders above it partial: their sizes are shown with `+` (at least this much), and `--json` sets `partial` on them. onyx exits 3 if anything was partial (P-13).
-- **AN-04** The walk runs in parallel on up to the machine's available parallelism, with the standard library's threads (no new dependency). The result doesn't depend on the order threads finish in.
+- **AN-04** The walk runs in parallel on up to the machine's available parallelism and at most 6 threads (more only wait for each other in the kernel), with the standard library's threads (no new dependency). The result doesn't depend on the order threads finish in.
 - **AN-05** `PATH` must be a directory. A missing path, a file, or a symlink is an error (exit 1) naming the path.
 
 ### Output
