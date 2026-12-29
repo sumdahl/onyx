@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::safe_delete::Logged;
 use crate::scan::human_size;
 
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod tests;
 enum Outcome {
     Removed,
     Trashed,
+    Restored,
     Failed,
 }
 
@@ -85,6 +87,7 @@ impl Entry {
             Action::Item { path, outcome } => {
                 let what = match outcome {
                     Outcome::Trashed => "trashed",
+                    Outcome::Restored => "restored",
                     Outcome::Removed => "deleted",
                     Outcome::Failed => "partly deleted",
                 };
@@ -106,14 +109,8 @@ impl Entry {
         }
     }
 
-    fn trashed(&self) -> bool {
-        matches!(
-            self.action,
-            Action::Item {
-                outcome: Outcome::Trashed,
-                ..
-            }
-        )
+    fn is(&self, wanted: Outcome) -> bool {
+        matches!(self.action, Action::Item { outcome, .. } if outcome == wanted)
     }
 }
 
@@ -163,6 +160,22 @@ pub struct Shown {
 }
 
 impl History {
+    /// RS-01: what onyx moved to the trash.
+    pub fn trashed(&self) -> Vec<Logged> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.is(Outcome::Trashed))
+            .filter_map(|entry| match &entry.action {
+                Action::Item { path, .. } => Some(Logged {
+                    path: path.into(),
+                    time: entry.time,
+                    bytes: entry.bytes,
+                }),
+                Action::Command { .. } => None,
+            })
+            .collect()
+    }
+
     /// HI-03, HI-04: entries from `since` on, newest first, at most `limit`.
     pub fn select(self, since: Option<Timestamp>, limit: Option<usize>) -> Shown {
         let mut entries: Vec<Entry> = self
@@ -186,11 +199,19 @@ impl History {
 impl Shown {
     /// HI-05
     fn freed(&self) -> u64 {
-        self.entries.iter().map(|entry| entry.bytes).sum()
+        // RS-06: what was put back freed nothing.
+        self.entries
+            .iter()
+            .filter(|entry| !entry.is(Outcome::Restored))
+            .map(|entry| entry.bytes)
+            .sum()
     }
 
     fn trashed(&self) -> usize {
-        self.entries.iter().filter(|entry| entry.trashed()).count()
+        self.entries
+            .iter()
+            .filter(|entry| entry.is(Outcome::Trashed))
+            .count()
     }
 
     /// HI-06, P-13: partial when any line couldn't be read.
@@ -214,7 +235,7 @@ impl fmt::Display for Shown {
         )?;
         match self.trashed() {
             0 => writeln!(f, ".")?,
-            n => writeln!(f, "; {n} went to the trash, where they can be restored.")?,
+            n => writeln!(f, "; {n} went to the trash; `onyx restore` puts them back.")?,
         }
         if self.left_out > 0 {
             writeln!(

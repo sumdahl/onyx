@@ -17,6 +17,7 @@ pub mod page;
 pub mod pick;
 pub mod processes;
 pub mod purge;
+pub mod restore;
 pub mod rules;
 pub mod safe_delete;
 pub mod scan;

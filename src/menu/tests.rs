@@ -51,6 +51,7 @@ fn mn_03_each_entry_runs_its_own_command() {
             &["system"],
             &["optimize"],
             &["history"],
+            &["restore"],
             &[],
         ]
     );
@@ -81,18 +82,18 @@ fn mn_02_lk_08_the_screen_fits_and_marks_the_choice() {
     assert!(tall.last().unwrap().contains("Enter run"));
     assert!(!tall.concat().contains('\x1b'), "LK-01");
 
-    let shorter = view(Colour::Off).lines(80, 19);
+    let shorter = view(Colour::Off).lines(80, 20);
     assert_eq!(shorter[0], "ART", "the gaps go first");
-    assert!(shorter.len() <= 19, "{shorter:?}");
-    let small = view(Colour::On).lines(30, 16);
+    assert!(shorter.len() <= 20, "{shorter:?}");
+    let small = view(Colour::On).lines(30, 17);
     assert!(
         !small.concat().contains("ART"),
         "then the banner: {small:?}"
     );
-    assert!(small.len() <= 16, "{small:?}");
-    let tiny = view(Colour::Off).lines(30, 14);
+    assert!(small.len() <= 17, "{small:?}");
+    let tiny = view(Colour::Off).lines(30, 15);
     assert!(!tiny.concat().contains("Home disk"), "then the disk");
-    assert!(tiny.len() <= 14, "{tiny:?}");
+    assert!(tiny.len() <= 15, "{tiny:?}");
     for line in &small {
         assert_eq!(&style::cut(line, 30), line, "too wide");
     }

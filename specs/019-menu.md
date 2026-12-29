@@ -29,6 +29,7 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
   System      pacman cache, journal, coredumps (sudo)
   Optimize    unneeded packages and upkeep (sudo)
   History     what onyx has removed
+  Restore     put back what onyx moved to the trash
   Quit
 
 ↑↓/jk move  ·  Enter run  ·  q quit
@@ -41,7 +42,7 @@ A bare `onyx` on a terminal opens a small full-screen menu of what onyx can do, 
 - **MN-03** Running an entry leaves the full screen first, then runs exactly `onyx <command>` with the global flags the menu was started with (`--dry-run`, `--live`, `--yes`), through the same code as the command line: the same preview, dry run and question. `Uninstall` first asks for the app's name on a normal line; an empty name goes back to the menu, and a bad one gets UN-01's error. `Overview` opens the list of 024 (OV-05). `Clean` is `clean --pick` (CN-14). `Analyze` opens the browser on `~`; `Status` opens `status --watch`.
 - **MN-04** After a command that isn't shown inside the menu (MN-06) ends, onyx prints its exit code if it wasn't 0 and waits for Enter, then shows the menu again. The menu's own exit code is 0.
 - **MN-05** The menu itself changes nothing and runs nothing until Enter.
-- **MN-06** `Scan`, `Clean`, `Purge`, `Installers` and `History` show their reports inside the menu: a full-screen page that scrolls (arrows, `j`/`k`, Page Up/Down, Space, `g`/`G`), wraps long lines, and says which lines are on screen when they don't all fit. Enter, `q`, Esc or Ctrl-C goes back to the menu. The page has what the command would print on stdout and stderr, errors and a non-zero exit code included. `Analyze` and `Status` have screens of their own. `Uninstall`, `System` and `Optimize` run on the normal screen, because `sudo` and the package managers ask there.
+- **MN-06** `Scan`, `Clean`, `Purge`, `Installers`, `History` and `Restore` show their reports inside the menu: a full-screen page that scrolls (arrows, `j`/`k`, Page Up/Down, Space, `g`/`G`), wraps long lines, and says which lines are on screen when they don't all fit. Enter, `q`, Esc or Ctrl-C goes back to the menu. The page has what the command would print on stdout and stderr, errors and a non-zero exit code included. `Analyze` and `Status` have screens of their own. `Uninstall`, `System` and `Optimize` run on the normal screen, because `sudo` and the package managers ask there.
 - **MN-07** Such a command's question is asked under its preview, on the same page, and stays on screen while the preview scrolls. Only `y`, typed alone, is a yes; `n`, Enter, `q`, Esc and Ctrl-C are no, and go back to the menu with nothing changed. With `confirm = "fingerprint"` (022), Enter leaves the page for the sensor on the normal screen, as FP-03 describes.
 - **MN-08** While a command measures or cleans, the normal screen is back, showing what runs (LK-06), so Ctrl-C stops it as it does outside the menu. After a live run the page shows the result. With `--yes`, the preview is printed there before anything changes (P-14), and is on the page above the result.
 

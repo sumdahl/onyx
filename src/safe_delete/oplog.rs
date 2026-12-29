@@ -101,6 +101,20 @@ impl OpLog {
         self.append(&entry)
     }
 
+    /// RS-06
+    pub(super) fn record_restored(&mut self, path: &Path, bytes: u64) -> io::Result<()> {
+        self.append(&Entry {
+            time: jiff::Timestamp::now().to_string(),
+            mode: Mode::Trash,
+            path: &path.to_string_lossy(),
+            bytes,
+            outcome: "restored",
+            partial: false,
+            errno: None,
+            permissions_fixed: 0,
+        })
+    }
+
     pub(super) fn record_command(
         &mut self,
         command: &[String],

@@ -19,6 +19,7 @@ use onyx::page::Page;
 use onyx::pick;
 use onyx::processes;
 use onyx::purge;
+use onyx::restore;
 use onyx::rules::{Rule, RuleId};
 use onyx::safe_delete::{
     self, Candidate, CommandLog, Confirmed, Execution, Mode, Permissions, Plan, Privilege,
@@ -85,6 +86,9 @@ enum Command {
     Optimize(OptimizeArgs),
     /// Show what onyx has removed and run, newest first. Changes nothing.
     History(HistoryArgs),
+    /// Put back what onyx moved to the trash: choose from a list, or name the paths.
+    /// Preview first, then ask.
+    Restore(RestoreArgs),
     /// Print a shell completion script: bash, zsh or fish.
     Completions(CompletionsArgs),
     /// Replace onyx with the newest release the maintainer signed: preview first, then
@@ -93,6 +97,13 @@ enum Command {
     /// Take onyx off this machine (binary, config, cache, state): preview first, then
     /// ask. The operation log stays unless --with-log.
     Remove(RemoveArgs),
+}
+
+#[derive(Clone, Args)]
+struct RestoreArgs {
+    /// The paths things were trashed from. Without any, choose from a list.
+    #[arg(value_name = "PATH")]
+    paths: Vec<PathBuf>,
 }
 
 #[derive(Clone, Args)]
@@ -357,6 +368,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         Some(Command::Optimize(args)) => run_optimize(cli, args, &startup),
         // HI-01: read-only, so a dry run is the same run.
         Some(Command::History(args)) => run_history(cli, args, &startup),
+        Some(Command::Restore(args)) => run_restore(cli, args, &startup),
         Some(Command::Update) => run_update(cli, &startup),
         Some(Command::Remove(args)) => run_remove(cli, args, &startup),
         // Handled before startup (CO-01).
@@ -404,7 +416,8 @@ fn run_clean(
             eprintln!("onyx: --pick needs a terminal, and no --json; nothing changed");
             return Ok(ExitCode::from(2));
         }
-        let Some(picked) = pick::pick(|| pick_rows(&rules, args, startup))? else {
+        let Some(picked) = pick::pick("Choose what to clean", || pick_rows(&rules, args, startup))?
+        else {
             if cli.page.is_none() {
                 println!("Nothing changed.");
             }
@@ -448,11 +461,11 @@ fn pick_rows(
     rules: &[Rule],
     args: &CleanArgs,
     startup: &Startup,
-) -> Result<Vec<pick::Row>, Box<dyn std::error::Error>> {
+) -> Result<Vec<pick::Row<RuleId>>, Box<dyn std::error::Error>> {
     let running = processes::running();
     let unticked = pick::memory::load(&unticked_file(startup));
     let survey = scan::survey(rules, startup, args.mode())?;
-    Ok(survey
+    let mut rows: Vec<_> = survey
         .report
         .rules
         .iter()
@@ -468,7 +481,9 @@ fn pick_rows(
                 ticked,
             ))
         })
-        .collect())
+        .collect();
+    pick::largest_first(&mut rows);
+    Ok(rows)
 }
 
 /// PG-01..PG-08: finds build folders under `purge_paths`, then goes on as `clean` does.
@@ -1098,6 +1113,91 @@ fn run_history(
         say(cli, &colour().show(&shown));
     }
     Ok(ExitCode::from(shown.exit_code()))
+}
+
+/// RS-01 to RS-07
+fn run_restore(
+    cli: &Cli,
+    args: &RestoreArgs,
+    startup: &Startup,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let ctx = startup.env.context(&startup.config);
+    let log = startup.env.dirs.state.join("onyx/operations.log");
+    let items = restore::find(&log, &ctx)?;
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let chosen = if !args.paths.is_empty() {
+        match restore::newest_of(&items, &args.paths)? {
+            Ok(chosen) => chosen,
+            Err(missing) => {
+                // RS-03
+                return Err(format!(
+                    "nothing onyx trashed from {} is still in the trash. Nothing changed",
+                    missing.display()
+                )
+                .into());
+            }
+        }
+    } else if cli.json {
+        println!("{}", serde_json::json!({ "items": restore::json(&items) }));
+        return Ok(ExitCode::SUCCESS);
+    } else if items.is_empty() {
+        say(cli, "Nothing onyx trashed is still in the trash.\n");
+        return Ok(ExitCode::SUCCESS);
+    } else if !terminal {
+        print!("{}", restore::list(&items));
+        return Ok(ExitCode::SUCCESS);
+    } else {
+        // RS-02
+        let home = &startup.env.dirs.home;
+        let load = || Ok(restore::rows(&restore::find(&log, &ctx)?, home, &ctx)?);
+        let Some(picked) = pick::pick("Choose what to put back", load)? else {
+            if cli.page.is_none() {
+                println!("Nothing changed.");
+            }
+            return Ok(ExitCode::SUCCESS);
+        };
+        restore::find(&log, &ctx)?
+            .into_iter()
+            .filter(|item| picked.ticked.contains(&item.location()))
+            .collect()
+    };
+
+    // RS-05
+    let preview = safe_delete::restore(&chosen, &ctx, Execution::DryRun)?;
+    if cli.json {
+        let items = restore::results_json(&chosen, &preview);
+        println!("{}", serde_json::json!({ "preview": items }));
+    } else {
+        let title = colour().paint(Tone::Strong, PREVIEW);
+        let text = restore::results(&chosen, &preview, "goes back", colour());
+        say(cli, &format!("{title}\n\n{text}"));
+    }
+    let kept = preview.iter().any(Result::is_err);
+    let ready: Vec<_> = chosen
+        .into_iter()
+        .zip(&preview)
+        .filter_map(|(item, result)| result.is_ok().then_some(item))
+        .collect();
+    let code = |kept: bool| ExitCode::from(if kept { 3 } else { 0 });
+    if ready.is_empty() || stop_for_dry_run(cli, startup) {
+        return Ok(code(kept));
+    }
+    if !go_ahead(cli, startup, "Put all of the above back?")? {
+        return Ok(ExitCode::SUCCESS);
+    }
+    // MN-08
+    if let Some(page) = cli.page.as_ref().filter(|_| !cli.yes) {
+        page.clear();
+    }
+    let results = safe_delete::restore(&ready, &ctx, Execution::Live)?;
+    if cli.json {
+        let items = restore::results_json(&ready, &results);
+        println!("{}", serde_json::json!({ "result": items }));
+    } else {
+        let text = restore::results(&ready, &results, "restored", colour());
+        say(cli, &format!("\n{text}"));
+    }
+    Ok(code(kept || results.iter().any(Result::is_err)))
 }
 
 /// OP-01 to OP-08: like `onyx system`, the preview, one question, then each command

@@ -73,3 +73,4 @@ What this spec deliberately leaves out.
 | 022 | [Fingerprint confirmation](022-fingerprint.md) | FP | Implemented |
 | 023 | [Colour and layout](023-look.md) | LK | Accepted |
 | 024 | [`onyx overview`](024-overview.md) | OV | Implemented |
+| 025 | [`onyx restore`](025-restore.md) | RS | Implemented |

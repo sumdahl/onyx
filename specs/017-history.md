@@ -9,7 +9,7 @@ Prefix: HI
 
 ## Non-goals
 
-- Undoing anything. Trashed items come back through the trash, as any other trashed file does; history says which entries those are.
+- Undoing anything. `onyx restore` (025) puts trashed items back; history says which entries those are.
 - Editing, rotating or clearing the log. It's the record of what onyx removed.
 - History of other tools.
 
@@ -22,10 +22,10 @@ Prefix: HI
 ## Requirements
 
 - **HI-01** `onyx history` only reads. It never writes, creates or locks a file, so `--dry-run` changes nothing about it, and it needs no question.
-- **HI-02** Each item entry is shown as its local time to the minute, what happened (`trashed`, `deleted`, or `partly deleted` for a failure that removed some of it), its size (P-12's units), and its path. Each command entry is shown as its time, `ran`, its size when it freed some, its full command line, and its exit status when that wasn't 0 ("didn't run" when it has none).
+- **HI-02** Each item entry is shown as its local time to the minute, what happened (`trashed`, `restored`, `deleted`, or `partly deleted` for a failure that removed some of it), its size (P-12's units), and its path. Each command entry is shown as its time, `ran`, its size when it freed some, its full command line, and its exit status when that wasn't 0 ("didn't run" when it has none).
 - **HI-03** Entries are newest first. `--limit <N>` (default 50, at least 1) caps how many are shown, and `--all` shows every one; the footer says how many were left out.
 - **HI-04** `--since <date>` (`YYYY-MM-DD`, local midnight) keeps entries from that day on. A bad date is a usage error (exit 2).
-- **HI-05** The footer gives the total size of the shown entries that freed space, and how many of them went to the trash, so they can be restored from there.
+- **HI-05** The footer gives the total size of the shown entries that freed space, and how many of them went to the trash, so `onyx restore` can put them back. Restored entries freed nothing, so they aren't counted.
 - **HI-06** A line that isn't a valid entry is skipped and counted, and the footer says so; the run exits 3 (P-13: partial). A missing log means "Nothing in the history yet" and exit 0. A log that can't be read is an error (exit 1).
 - **HI-07** `--json` prints `{"entries": [...], "skipped_lines": N, "left_out": N}`, each entry as it is in the log, newest first, after `--since` and `--limit`.
 
@@ -42,4 +42,4 @@ Prefix: HI
 
 - **Local time, to the minute.** The log keeps UTC to the nanosecond; people read local time.
 - **Default 50.** Enough to see the last few runs without scrolling a long log away.
-- **No trash lookup.** Whether a trashed item is still in the trash would need reading every trash's `info` files; the footer points at the trash instead.
+- **No trash lookup.** Whether a trashed item is still in the trash would need reading every trash's `info` files; the footer points at `onyx restore` instead.

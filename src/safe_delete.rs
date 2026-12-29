@@ -26,6 +26,7 @@ pub(crate) mod tests;
 mod trash;
 
 pub use swap::swap_in;
+pub use trash::{Logged, NotRestored, Trashed, restore, trashed};
 
 /// What a scan saw at a path, rechecked right before removal (SD-08, SD-10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
