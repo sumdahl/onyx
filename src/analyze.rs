@@ -15,6 +15,7 @@ use crate::scan::human_size;
 
 mod browse;
 mod terminal;
+pub(crate) use browse::{Key, keys};
 #[cfg(test)]
 mod tests;
 

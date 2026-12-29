@@ -10,12 +10,12 @@ Prefix: CN
 ## Non-goals
 
 - System data (pacman cache, journal). That is the system step (007, #7).
-- A full-screen picker. The interactive menu is phase 5 (#15); here, the user picks with flags and a yes/no question.
 - Emptying the trash (010 Decisions).
 
 ## Model
 
 1. Start up (004) and match the enabled rules (002), narrowed by `--only` and `--skip` (CN-02).
+   With `--pick`, the user then chooses among them from a list (CN-14).
 2. Leave out rules whose programs are running (CN-03).
 3. **Preview** (P-14): a safe-delete dry run of every remaining candidate, shown like `scan`, plus the exact command line for each rule that has `clean_with`, and the locked folders (LF-06).
 4. **Ask** (P-06): one yes/no for the whole preview, default no. Then, if there are locked folders, one more yes/no to open them (LF-05), default no.
@@ -30,6 +30,12 @@ Prefix: CN
 - **CN-03** A rule whose `processes` (P-08) include a running program is left out, and the preview names the rule and the program. Running programs are read from `/proc/*/comm`, `/proc/*/cmdline` and `/proc/*/exe` (the executable's base name). `exe` gives the real name of a program started through a symlink or under another name.
 
 - **CN-13** A rule with `opt_in = true` is left out of `scan` and of a plain `clean`. Only naming it with `--only` cleans it.
+
+### Choosing from a list
+- **CN-14** `onyx clean --pick` shows a full-screen checklist of the rules with something to clean, largest first, on onyx's terminal code (AN-15, AN-16). It needs a terminal on stdin and stdout and no `--json` (exit 2). The list only picks: nothing changes until the usual preview of what was picked and its question (CN-04, CN-05). `q`, Esc and Ctrl-C leave with "Nothing changed." and exit 0.
+- **CN-15** Every rule `--only` and `--skip` allow is listed. A rule starts ticked, except an opt-in rule that `--only` doesn't name (CN-13), which starts unticked with a warning. A rule whose program is running (CN-03) can't be ticked, and its line names the program to close. There is no way to force it. Space ticks and unticks, and `a` ticks every rule but the opt-in ones, or unticks everything when they already are. Enter goes on once something is ticked, and the last lines show how many are ticked and their size.
+- **CN-16** `r` measures again and looks again for running programs, keeping the user's ticks.
+- **CN-17** After Enter, the picked rules are measured and checked for running programs again, so the preview shows what is true then, not when the list was drawn.
 
 ### Preview and consent
 - **CN-04** The live run prints the full preview before the first change: every rule, its size, its mode (rules going to the trash say so), and the command it would run (P-14). With `--json`, the preview is a JSON object on stdout before the result.
@@ -52,11 +58,13 @@ Prefix: CN
 - CN-04: the preview text appears on stdout before any change. A rule with a fake `clean_with` tool records when it ran; the test checks the preview was already printed.
 - CN-03: a test starts a dummy process named like a rule's `processes` (a copy of `sleep` with that name) and checks the rule is left out.
 - CN-08: fake tools on a temp `$PATH`, one that succeeds and one that fails.
+- CN-15, CN-16: the list is pure functions from state and key to state and lines, as the browser's is; one pty test unticks a rule and checks only the other is cleaned.
 - P-05: `clean --dry-run` and `clean` answered "no" leave a snapshot of the temp home unchanged.
 
 ## Decisions
 
-- **Flags plus one question** (CN-02, CN-05) until the phase 5 menu.
+- **A plain `onyx clean` stays as it was**: flags and one question (CN-02, CN-05). The list is `--pick`, which the menu uses (MN-03).
+- **No force in the list** (CN-15). `uv cache clean --force` deletes the files of tools `uvx` is running from that cache, so forcing breaks P-08 for real.
 - **A failing owning tool is reported, never worked around** (CN-08, P-02).
 - **Cleanup tools run in `$HOME`** (maintainer, 2026-10-31, #84), never in the folder onyx was started from. Tools read config from their working folder (a project's `.npmrc` can set `cache=`), so a project could otherwise make a tool clean something other than what the preview measured.
 - **No terminal and no `--yes`: preview, change nothing, exit 1** (CN-05).

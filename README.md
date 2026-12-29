@@ -37,6 +37,7 @@ On a terminal it's in colour, with bars; set `NO_COLOR=1` for plain text. `onyx 
 
 ```sh
 onyx clean --dry-run               # the preview only
+onyx clean --pick                  # choose from a list first
 onyx clean --only npm-cache        # just one rule
 onyx clean --skip go-module-cache  # everything but one
 onyx clean --only maven-repository # opt-in: may hold your own local builds

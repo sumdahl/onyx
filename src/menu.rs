@@ -78,7 +78,7 @@ impl Entry {
     pub fn args(self) -> &'static [&'static str] {
         match self {
             Self::Scan => &["scan"],
-            Self::Clean => &["clean"],
+            Self::Clean => &["clean", "--pick"],
             Self::Purge => &["purge"],
             Self::Installers => &["installer"],
             Self::Uninstall => &["uninstall"],

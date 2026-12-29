@@ -29,6 +29,8 @@ pub enum Key {
     Mark,
     /// AN-20
     Trash,
+    /// CN-15: only the checklist of `onyx clean --pick` uses it.
+    All,
     Quit,
 }
 
@@ -51,6 +53,7 @@ pub fn keys(bytes: &[u8]) -> Vec<Key> {
             b'?' => Key::Help,
             b' ' => Key::Mark,
             b'd' => Key::Trash,
+            b'a' => Key::All,
             // Raw mode turns Ctrl-C into a byte, so it never kills onyx mid-draw.
             b'q' | 0x03 => Key::Quit,
             0x1b => match escape(rest) {
@@ -250,6 +253,7 @@ impl Browser {
             Key::Mark => return self.toggle_mark(),
             Key::Trash if self.marks.is_empty() && self.view.entries.is_empty() => {}
             Key::Trash => return Effect::Trash,
+            Key::All => {}
             Key::Quit => return Effect::Quit,
         }
         self.scroll();
