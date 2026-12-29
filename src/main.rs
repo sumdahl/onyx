@@ -19,6 +19,7 @@ use onyx::page::Page;
 use onyx::pick;
 use onyx::processes;
 use onyx::purge;
+use onyx::remind::{self, Units};
 use onyx::restore;
 use onyx::rules::{Rule, RuleId};
 use onyx::safe_delete::{
@@ -89,6 +90,8 @@ enum Command {
     /// Put back what onyx moved to the trash: choose from a list, or name the paths.
     /// Preview first, then ask.
     Restore(RestoreArgs),
+    /// Send a notification if the disk is nearly full. It never cleans anything.
+    Remind(RemindArgs),
     /// Print a shell completion script: bash, zsh or fish.
     Completions(CompletionsArgs),
     /// Replace onyx with the newest release the maintainer signed: preview first, then
@@ -97,6 +100,19 @@ enum Command {
     /// Take onyx off this machine (binary, config, cache, state): preview first, then
     /// ask. The operation log stays unless --with-log.
     Remove(RemoveArgs),
+}
+
+#[derive(Clone, Args)]
+struct RemindArgs {
+    /// Have systemd check daily: preview first, then ask.
+    #[arg(long, conflicts_with = "off")]
+    on: bool,
+    /// Stop the daily check: preview first, then ask.
+    #[arg(long)]
+    off: bool,
+    /// How full the disk must be, in percent.
+    #[arg(long, value_name = "PERCENT", default_value_t = 90, value_parser = clap::value_parser!(u8).range(1..=100))]
+    at: u8,
 }
 
 #[derive(Clone, Args)]
@@ -369,6 +385,9 @@ fn run(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
         // HI-01: read-only, so a dry run is the same run.
         Some(Command::History(args)) => run_history(cli, args, &startup),
         Some(Command::Restore(args)) => run_restore(cli, args, &startup),
+        Some(Command::Remind(args)) if args.on => remind_on(cli, args.at, &startup),
+        Some(Command::Remind(args)) if args.off => remind_off(cli, &startup),
+        Some(Command::Remind(args)) => run_remind(cli, args.at, &startup),
         Some(Command::Update) => run_update(cli, &startup),
         Some(Command::Remove(args)) => run_remove(cli, args, &startup),
         // Handled before startup (CO-01).
@@ -967,7 +986,10 @@ fn run_remove(
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let ctx = startup.env.context(&startup.config);
     let binary = install::own_binary(&startup.env);
-    let paths = install::leftovers(binary.as_deref().ok(), &startup.env.dirs, args.with_log);
+    let mut paths = install::leftovers(binary.as_deref().ok(), &startup.env.dirs, args.with_log);
+    // RM-07
+    let reminder = Units::new(&startup.env.dirs.config).installed();
+    paths.extend(reminder.iter().cloned());
     let mode = if args.permanent {
         Mode::Permanent
     } else {
@@ -981,6 +1003,9 @@ fn run_remove(
     if let Err(why) = &binary {
         println!("\nThe binary stays: {why}.");
     }
+    if !reminder.is_empty() {
+        println!("\nRuns `{}` first.", remind::DISABLE.join(" "));
+    }
     if !args.with_log {
         println!("The operation log stays (--with-log removes it).");
     }
@@ -990,11 +1015,17 @@ fn run_remove(
     {
         return Ok(ExitCode::SUCCESS);
     }
+    // RM-07: best effort, and reported. Without its files the timer is gone at the next
+    // login anyway.
+    let disabled = reminder.is_empty() || systemctl(&remind::DISABLE, startup)?;
     let report = safe_delete::execute(&self_plan(&paths, mode, Execution::Live), &ctx)?;
     for (path, outcome) in &report.results {
         println!("{}", install::outcome_line(path, outcome));
     }
     println!("onyx is removed.");
+    if !disabled {
+        return Ok(ExitCode::from(3));
+    }
     Ok(ExitCode::from(
         u8::try_from(report.exit_code()).unwrap_or(3),
     ))
@@ -1198,6 +1229,132 @@ fn run_restore(
         say(cli, &format!("\n{text}"));
     }
     Ok(code(kept || results.iter().any(Result::is_err)))
+}
+
+/// RM-01, RM-02
+fn run_remind(
+    cli: &Cli,
+    at: u8,
+    startup: &Startup,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let check = remind::Check::new(&startup.env.dirs.home, at)
+        .ok_or("can't tell how full the home disk is")?;
+    let live = startup.decision.execution() == Execution::Live;
+    let notified = check.is_due() && live;
+    if notified {
+        check.notify(&startup.env.search_path)?;
+    }
+    if cli.json {
+        let report = serde_json::json!({
+            "used_percent": check.used_percent,
+            "free": check.free,
+            "at": at,
+            "notified": notified,
+        });
+        println!("{report}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("{}", check.text());
+    match (check.is_due(), live) {
+        (true, true) => println!("Sent a notification."),
+        (true, false) => println!("Would send a notification."),
+        (false, _) => println!("No reminder below {at}%."),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// RM-05: runs `command` and logs it. Whether it worked.
+fn systemctl(command: &[&str], startup: &Startup) -> Result<bool, Box<dyn std::error::Error>> {
+    let ctx = startup.env.context(&startup.config);
+    let mut log = CommandLog::open(&ctx)?;
+    let exit = remind::run(command, &startup.env.search_path);
+    let words: Vec<String> = command.iter().map(|word| (*word).to_owned()).collect();
+    log.record(&words, exit, 0)?;
+    if exit != Some(0) {
+        eprintln!("onyx: `{}` failed", words.join(" "));
+    }
+    Ok(exit == Some(0))
+}
+
+/// RM-06
+fn reminder_units(startup: &Startup) -> Result<Units, Box<dyn std::error::Error>> {
+    let units = Units::new(&startup.env.dirs.config);
+    if let Some(path) = units.foreign() {
+        return Err(format!(
+            "{} is there and onyx didn't write it. Nothing changed",
+            path.display()
+        )
+        .into());
+    }
+    Ok(units)
+}
+
+/// RM-03
+fn remind_on(cli: &Cli, at: u8, startup: &Startup) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let units = reminder_units(startup)?;
+    if onyx::rules::find_tool("systemctl", &startup.env.search_path).is_none() {
+        return Err("the daily check needs systemd, and systemctl isn't installed".into());
+    }
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_str().ok_or("onyx's own path isn't valid UTF-8")?;
+    println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
+    for (path, text) in units.files(exe, at) {
+        println!("Writes {}:", path.display());
+        for line in text.lines() {
+            println!("  {}", colour().paint(Tone::Dim, line));
+        }
+        println!();
+    }
+    println!("Runs these commands");
+    println!("  {}", remind::RELOAD.join(" "));
+    println!("  {}", remind::ENABLE.join(" "));
+    if stop_for_dry_run(cli, startup) || !go_ahead(cli, startup, "Turn on the daily disk check?")? {
+        return Ok(ExitCode::SUCCESS);
+    }
+    units.write(exe, at)?;
+    if systemctl(&remind::RELOAD, startup)? && systemctl(&remind::ENABLE, startup)? {
+        println!("The disk is checked daily; `onyx remind --off` stops it.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("The files are there, but the check isn't on; `onyx remind --off` removes them.");
+    Ok(ExitCode::from(3))
+}
+
+/// RM-04
+fn remind_off(cli: &Cli, startup: &Startup) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let paths = reminder_units(startup)?.installed();
+    if paths.is_empty() {
+        println!("The daily disk check isn't on.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let ctx = startup.env.context(&startup.config);
+    let plan = |execution| self_plan(&paths, Mode::Permanent, execution);
+    println!("{}\n", colour().paint(Tone::Strong, PREVIEW));
+    for (path, outcome) in &safe_delete::execute(&plan(Execution::DryRun), &ctx)?.results {
+        println!("{}", install::outcome_line(path, outcome));
+    }
+    println!("\nRuns these commands");
+    println!("  {}", remind::DISABLE.join(" "));
+    println!("  {}", remind::RELOAD.join(" "));
+    if stop_for_dry_run(cli, startup) || !go_ahead(cli, startup, "Turn off the daily disk check?")?
+    {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !systemctl(&remind::DISABLE, startup)? {
+        println!("The check is still on, so its files were kept.");
+        return Ok(ExitCode::from(3));
+    }
+    let report = safe_delete::execute(&plan(Execution::Live), &ctx)?;
+    for (path, outcome) in &report.results {
+        println!("{}", install::outcome_line(path, outcome));
+    }
+    let reloaded = systemctl(&remind::RELOAD, startup)?;
+    println!("The daily disk check is off.");
+    Ok(ExitCode::from(if reloaded && report.exit_code() == 0 {
+        0
+    } else {
+        3
+    }))
 }
 
 /// OP-01 to OP-08: like `onyx system`, the preview, one question, then each command
