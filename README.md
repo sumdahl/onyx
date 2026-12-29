@@ -37,6 +37,7 @@ On a terminal it's in colour, with bars; set `NO_COLOR=1` for plain text. `onyx 
 
 ```sh
 onyx clean --dry-run               # the preview only
+onyx clean --pick                  # choose from a list first
 onyx clean --only npm-cache        # just one rule
 onyx clean --skip go-module-cache  # everything but one
 onyx clean --only maven-repository # opt-in: may hold your own local builds
@@ -117,7 +118,7 @@ onyx completions fish > ~/.config/fish/completions/onyx.fish
 
 ### The menu
 
-Run `onyx` on its own in a terminal for a menu of every command, under the banner. Pick one with the arrows or `j`/`k` and Enter: it runs exactly as if you'd typed it, dry run and question included, then comes back. Flags given to `onyx` (`--dry-run`, `--yes`) carry over. Piped, a bare `onyx` is still `onyx scan`.
+Run `onyx` on its own in a terminal for a menu of every command, under the banner. Pick one with the arrows or `j`/`k` and Enter: it runs exactly as if you'd typed it, dry run and question included, then comes back. `Clean` opens the checklist of `onyx clean --pick`. Reports are shown on a page inside the menu that scrolls; what needs `sudo` runs on the normal screen. Flags given to `onyx` (`--dry-run`, `--yes`) carry over. Piped, a bare `onyx` is still `onyx scan`.
 
 ### Update and remove
 

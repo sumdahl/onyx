@@ -6,7 +6,11 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Added
+- `onyx clean --pick`, which the menu's `Clean` now opens: a checklist of what can be cleaned, with sizes. Opt-in rules (Maven) start unticked; a cache whose program is running can't be ticked and says what to close; `r` checks again. The usual preview and question follow.
+
 ### Changed
+- The menu stays open: `Scan`, `Clean`, `Purge`, `Installers` and `History` show their reports, and ask their question, on a scrolling page inside it. Commands that use `sudo` still run on the normal screen.
 - `onyx scan`'s total is what `onyx clean` can free right now. Caches of running programs are still listed, with the program's name, and a second line says how much closing them would add. `--json` has `in_use` and, per rule, `in_use_by`; `total` is unchanged.
 
 ### Security

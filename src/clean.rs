@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde::Serialize;
@@ -67,6 +66,9 @@ pub struct CommandRun {
     pub command: Vec<String>,
     /// `None` when the command couldn't start or was killed by a signal.
     pub exit: Option<i32>,
+    /// LK-06: what it printed, if it failed.
+    #[serde(skip)]
+    pub output: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,6 +90,15 @@ pub struct CleanResult {
 }
 
 impl CleanResult {
+    /// LK-06: what the tools that failed printed.
+    pub fn failed_output(&self) -> String {
+        self.rules
+            .iter()
+            .filter_map(|rule| rule.command.as_ref())
+            .map(|run| run.output.as_str())
+            .collect()
+    }
+
     /// P-13: 3 when anything planned failed or was kept.
     pub fn exit_code(&self) -> u8 {
         if self.rules.iter().all(|rule| rule.ok) {
@@ -207,8 +218,7 @@ fn rule_result<'a>(
 }
 
 /// CN-08: runs the rule's own cleanup command without a shell, in `$HOME`, with stdin
-/// closed. Its output goes to stderr if it fails (LK-06; stdout stays onyx's, for `--json`). Freed is the size
-/// before minus after.
+/// closed. Its output is kept if it fails (LK-06). Freed is the size before minus after.
 fn run_tool(
     rule: &Rule,
     before: u64,
@@ -217,6 +227,7 @@ fn run_tool(
 ) -> Result<RuleResult, PlanRefused> {
     let search_path = &startup.env.search_path;
     eprintln!("Running `{}`…", rule.clean_with.join(" "));
+    let mut printed = String::new();
     let exit = match rules::find_tool(&rule.clean_with[0], search_path) {
         None => None,
         Some(program) => Command::new(program)
@@ -234,10 +245,8 @@ fn run_tool(
             .and_then(|output| {
                 // LK-06
                 if !output.status.success() {
-                    let mut err = std::io::stderr().lock();
-                    // Best effort: the exit status is what's reported.
-                    let _ = err.write_all(&output.stdout);
-                    let _ = err.write_all(&output.stderr);
+                    printed.push_str(&String::from_utf8_lossy(&output.stdout));
+                    printed.push_str(&String::from_utf8_lossy(&output.stderr));
                 }
                 output.status.code()
             }),
@@ -259,6 +268,7 @@ fn run_tool(
         command: Some(CommandRun {
             command: rule.clean_with.clone(),
             exit,
+            output: printed,
         }),
         items: Vec::new(),
     })

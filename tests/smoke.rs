@@ -898,6 +898,59 @@ fn cn_13_an_opt_in_rule_is_cleaned_only_when_named() {
 }
 
 #[test]
+fn cn_14_cn_15_cn_17_only_what_is_ticked_is_cleaned_after_the_preview_and_y() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(&format!(
+        "{PLAIN_JUNK_RULE}{}",
+        PLAIN_JUNK_RULE
+            .replace("junk", "extra")
+            .replace("Test extra", "Extra")
+    ));
+    let junk = home.file("junk/a", 64 * 1024);
+    let extra = home.file("extra/a", 32 * 1024);
+    let jar = home.file(".m2/repository/me/app.jar", 4096);
+    let before = snapshot(&home.path);
+
+    // Leaving the list changes nothing.
+    let Some((code, screen)) = onyx_pty(&home, "clean --pick", &["q"], &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("Nothing changed."), "{screen}");
+    assert_eq!(snapshot(&home.path), before);
+
+    // Untick the largest, go on, and say yes.
+    let (code, screen) = onyx_pty(&home, "clean --pick", &[" ", "\r", "y\n"], &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(
+        screen.contains("Preview. Nothing has changed yet"),
+        "{screen}"
+    );
+    assert!(exists(&junk), "unticked: {screen}");
+    assert!(!exists(&extra), "ticked: {screen}");
+    assert!(exists(&jar), "opt-in, so never ticked at first: {screen}");
+}
+
+#[test]
+fn cn_14_picking_needs_a_terminal_and_no_json() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(PLAIN_JUNK_RULE);
+    let junk = home.file("junk/a", 4096);
+    for args in [&["--pick"][..], &["--pick", "--yes"], &["--pick", "--json"]] {
+        let out = home.clean(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&out).contains("needs a terminal"), "{args:?}");
+    }
+    assert!(exists(&junk));
+}
+
+#[test]
 fn cn_09_anything_changed_since_the_preview_is_skipped() {
     if is_root() {
         return eprintln!("skipped: onyx refuses root (CL-07)");
@@ -2753,8 +2806,9 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     let junk = home.file("junk/a", 4096);
     let before = snapshot(&home.path);
 
-    // Clean, under --dry-run: the preview, the dry-run stop, Enter, then quit.
-    let Some((code, screen)) = onyx_pty(&home, "--dry-run", &["j", "\r", "\r", "q"], &[]) else {
+    // Clean, under --dry-run: the checklist, the preview, the dry-run stop, Enter, then quit.
+    let keys = ["j", "\r", "\r", "\r", "q"];
+    let Some((code, screen)) = onyx_pty(&home, "--dry-run", &keys, &[]) else {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
@@ -2763,9 +2817,10 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
         "{screen}"
     );
     assert!(screen.contains("Test junk"), "{screen}");
+    assert!(screen.contains("Choose what to clean"), "CN-14: {screen}");
     // MN-03: the menu's --dry-run reached the command, which stopped at its preview.
     assert!(!screen.contains("Clean all of the above?"), "{screen}");
-    assert!(screen.contains("Press Enter to go back"), "{screen}");
+    assert!(screen.contains("Enter back"), "MN-06: {screen}");
     assert!(restored(&screen), "{screen:?}");
     assert!(exists(&junk));
     assert_eq!(snapshot(&home.path), before);
@@ -2776,6 +2831,35 @@ fn mn_03_mn_04_p_05_a_picked_command_runs_as_typed_and_comes_back() {
     assert_eq!(code, Some(0), "{screen}");
     assert!(screen.contains("App to uninstall"), "{screen}");
     assert_eq!(snapshot(&home.path), before);
+}
+
+#[test]
+fn mn_06_mn_07_mn_08_clean_asks_and_reports_inside_the_menu() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    home.rules(PLAIN_JUNK_RULE);
+    let junk = home.file("junk/a", 4096);
+
+    // Clean, the ticked list, then Enter: the default answer is no.
+    let Some((code, screen)) = onyx_pty(&home, "", &["j", "\r", "\r", "\r", "q"], &[]) else {
+        return eprintln!("skipped: script(1) or timeout(1) isn't installed");
+    };
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(screen.contains("Clean all of the above?"), "{screen}");
+    assert!(exists(&junk), "Enter is no: {screen}");
+    assert!(restored(&screen), "{screen:?}");
+
+    // The same with `y`, then back from the result.
+    let keys = ["j", "\r", "\r", "y", "\r", "q"];
+    let (code, screen) = onyx_pty(&home, "", &keys, &[]).unwrap();
+    assert_eq!(code, Some(0), "{screen}");
+    let asked = screen.find("Clean all of the above?").expect(&screen);
+    let freed = screen.find("Freed").expect(&screen);
+    assert!(asked < freed, "{screen}");
+    assert!(!exists(&junk), "{screen}");
+    assert!(restored(&screen), "{screen:?}");
 }
 
 /// A signed fake release `v9.9.9` for `onyx update`, built with a test key, real `tar`,

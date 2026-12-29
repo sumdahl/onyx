@@ -14,6 +14,8 @@ use onyx::fingerprint::{self, Verified};
 use onyx::install;
 use onyx::installer;
 use onyx::optimize;
+use onyx::page::Page;
+use onyx::pick;
 use onyx::processes;
 use onyx::purge;
 use onyx::rules::{Rule, RuleId};
@@ -46,6 +48,9 @@ struct Cli {
     /// Machine-readable output.
     #[arg(long, global = true)]
     json: bool,
+    /// MN-06: set by the menu, never by a flag: where reports go instead of stdout.
+    #[arg(skip)]
+    page: Option<Page>,
 }
 
 #[derive(Clone, Subcommand)]
@@ -222,6 +227,9 @@ struct CleanArgs {
     /// Leave these rules out.
     #[arg(long, num_args = 1.., value_name = "ID")]
     skip: Vec<String>,
+    /// Choose what to clean from a list first.
+    #[arg(long)]
+    pick: bool,
     /// Delete permanently, whatever each rule's default.
     #[arg(long, conflicts_with = "trash")]
     permanent: bool,
@@ -254,6 +262,22 @@ impl Cli {
 }
 
 const PREVIEW: &str = "Preview. Nothing has changed yet:";
+
+/// MN-06: a report, on stdout or on the menu's page.
+fn say(cli: &Cli, text: &str) {
+    match &cli.page {
+        Some(page) => page.add(text),
+        None => print!("{text}"),
+    }
+}
+
+/// `say`, for what goes to stderr outside the menu.
+fn warn(cli: &Cli, text: &str) {
+    match &cli.page {
+        Some(page) => page.add(text),
+        None => eprint!("{text}"),
+    }
+}
 
 /// LK-01
 fn colour() -> Colour {
@@ -343,7 +367,14 @@ fn run_clean(
     args: &CleanArgs,
     startup: &Startup,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let rules = match clean::select(&startup.rules, &args.only, &args.skip) {
+    // CN-15: the list offers the opt-in rules too.
+    let every: Vec<String> = startup.rules.iter().map(|r| r.id.to_string()).collect();
+    let only = if args.pick && args.only.is_empty() {
+        &every
+    } else {
+        &args.only
+    };
+    let mut rules = match clean::select(&startup.rules, only, &args.skip) {
         Ok(rules) => rules,
         Err(unknown) => {
             // CN-02: a typo must not clean more than meant.
@@ -351,10 +382,51 @@ fn run_clean(
             return Ok(ExitCode::from(2));
         }
     };
+    if args.pick {
+        // CN-14
+        if cli.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!("onyx: --pick needs a terminal, and no --json; nothing changed");
+            return Ok(ExitCode::from(2));
+        }
+        let Some(picked) = pick::pick(|| pick_rows(&rules, args, startup))? else {
+            if cli.page.is_none() {
+                println!("Nothing changed.");
+            }
+            return Ok(ExitCode::SUCCESS);
+        };
+        rules.retain(|rule| picked.contains(&rule.id));
+    }
+    // CN-17: looked up again, as a program may have started since the list was drawn.
     let (rules, busy) = clean::leave_out_busy(rules, &processes::running());
     let preview = scan::survey(&rules, startup, args.mode())?;
     print_preview(cli, &preview, &busy)?;
     ask_and_act(cli, startup, &preview, &rules, args.fix_permissions)
+}
+
+/// CN-15: every rule with something to clean, measured now.
+fn pick_rows(
+    rules: &[Rule],
+    args: &CleanArgs,
+    startup: &Startup,
+) -> Result<Vec<pick::Row>, Box<dyn std::error::Error>> {
+    let running = processes::running();
+    let survey = scan::survey(rules, startup, args.mode())?;
+    Ok(survey
+        .report
+        .rules
+        .iter()
+        .filter(|report| report.bytes > 0 || !report.locked.is_empty())
+        .filter_map(|report| {
+            let rule = rules.iter().find(|rule| rule.id == report.id)?;
+            let named = args.only.contains(&rule.id.to_string());
+            Some(pick::Row::new(
+                rule,
+                report,
+                rule.in_use_by(&running),
+                named,
+            ))
+        })
+        .collect())
 }
 
 /// PG-01..PG-08: finds build folders under `purge_paths`, then goes on as `clean` does.
@@ -381,10 +453,13 @@ fn run_purge(
         .collect();
     // PG-01
     if roots.is_empty() {
-        eprintln!(
-            "onyx: no purge_paths set. Add the folders holding your projects to {}, \
-             e.g. purge_paths = [\"~/projects\"]",
-            startup.env.dirs.config.join("onyx/config.toml").display()
+        warn(
+            cli,
+            &format!(
+                "onyx: no purge_paths set. Add the folders holding your projects to {}, \
+                 e.g. purge_paths = [\"~/projects\"]\n",
+                startup.env.dirs.config.join("onyx/config.toml").display()
+            ),
         );
     }
     let mut findings = purge::find(&roots, &startup.env.search_path, SystemTime::now());
@@ -400,6 +475,7 @@ fn run_purge(
     print_preview(cli, &preview, &[])?;
     if !cli.json {
         print_left_out(
+            cli,
             &preview,
             ("build folder", "build folders"),
             &[
@@ -433,6 +509,7 @@ fn run_installer(
     print_preview(cli, &preview, &[])?;
     if !cli.json {
         print_left_out(
+            cli,
             &preview,
             ("installer", "installers"),
             &[("recently-changed", "changed in the last 14 days")],
@@ -474,7 +551,7 @@ fn run_uninstall(
     let removal = package
         .as_ref()
         .and_then(|package| package.command(sudo.as_deref()));
-    if stop_for_dry_run(startup) || (removal.is_none() && preview.report.rules.is_empty()) {
+    if stop_for_dry_run(cli, startup) || (removal.is_none() && preview.report.rules.is_empty()) {
         return Ok(ExitCode::SUCCESS);
     }
     // UN-11: one question for both.
@@ -535,7 +612,7 @@ fn print_uninstall_preview(
 
 /// PG-04, PG-05, IN-03: how many items the preview left out, and why. `what` is the
 /// item's name, one and many; `reasons` pairs a skip reason with what to say about it.
-fn print_left_out(preview: &Survey, what: (&str, &str), reasons: &[(&str, &str)]) {
+fn print_left_out(cli: &Cli, preview: &Survey, what: (&str, &str), reasons: &[(&str, &str)]) {
     for (reason, why) in reasons {
         let count = preview
             .report
@@ -545,7 +622,10 @@ fn print_left_out(preview: &Survey, what: (&str, &str), reasons: &[(&str, &str)]
             .count();
         let what = if count == 1 { what.0 } else { what.1 };
         if count > 0 {
-            println!("Left out {count} {what}: {why}. See --json.");
+            say(
+                cli,
+                &format!("Left out {count} {what}: {why}. See --json.\n"),
+            );
         }
     }
 }
@@ -559,7 +639,7 @@ fn ask_and_act(
     fix_permissions: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     // CN-07
-    if stop_for_dry_run(startup) || preview.report.rules.is_empty() {
+    if stop_for_dry_run(cli, startup) || preview.report.rules.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
     // CN-05
@@ -588,20 +668,29 @@ fn act_on(
     let permissions = if locked > 0
         && (fix_permissions
             || (interactive
-                && confirm(&format!(
-                    "Open the {locked} locked {} (add u+rwx) so they can be removed too?",
-                    if locked == 1 { "folder" } else { "folders" }
-                ))?)) {
+                && confirm(
+                    cli,
+                    &format!(
+                        "Open the {locked} locked {} (add u+rwx) so they can be removed too?",
+                        if locked == 1 { "folder" } else { "folders" }
+                    ),
+                )?)) {
         Permissions::FixOwned
     } else {
         Permissions::Keep
     };
 
+    // MN-08: the page now holds only the result; `--yes` keeps the preview on it, as
+    // there was no question to show it with.
+    if let Some(page) = cli.page.as_ref().filter(|_| !cli.yes) {
+        page.clear();
+    }
     let result = clean::act(preview, rules, startup, permissions)?;
+    warn(cli, &result.failed_output());
     if cli.json {
         println!("{}", serde_json::json!({ "result": result }));
     } else {
-        print!("\n{}", colour().show(&result));
+        say(cli, &format!("\n{}", colour().show(&result)));
     }
     Ok(ExitCode::from(result.exit_code()))
 }
@@ -698,7 +787,7 @@ fn run_system(
     drop(out);
 
     // SY-05: a dry run never reaches sudo.
-    if stop_for_dry_run(startup) || selected.is_empty() {
+    if stop_for_dry_run(cli, startup) || selected.is_empty() {
         return Ok(ExitCode::SUCCESS);
     }
     let Some(sudo) = &tasks.sudo else {
@@ -790,7 +879,7 @@ fn update_from(
         "  would replace {} (the old one goes to the trash)\n",
         binary.display()
     );
-    if stop_for_dry_run(startup) || !go_ahead(cli, startup, "Replace onyx?")? {
+    if stop_for_dry_run(cli, startup) || !go_ahead(cli, startup, "Replace onyx?")? {
         return Ok(ExitCode::SUCCESS);
     }
     // SY-11: fail closed before the swap.
@@ -845,7 +934,7 @@ fn run_remove(
         println!("The operation log stays (--with-log removes it).");
     }
     if preview.results.is_empty()
-        || stop_for_dry_run(startup)
+        || stop_for_dry_run(cli, startup)
         || !go_ahead(cli, startup, "Remove onyx?")?
     {
         return Ok(ExitCode::SUCCESS);
@@ -886,17 +975,24 @@ fn run_menu(cli: &Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             onyx::menu::Entry::Analyze => args.extend(std::env::var_os("HOME")),
             _ => {}
         }
-        let picked = Cli::try_parse_from(&args)?;
+        let mut picked = Cli::try_parse_from(&args)?;
+        if entry.stays_inside() {
+            picked.page = Some(Page::default());
+            // MN-08: on the normal screen, where Ctrl-C stops it.
+            eprintln!("{}", colour().paint(Tone::Dim, "Measuring…"));
+        }
         let code = run(&picked).unwrap_or_else(|error| {
-            eprintln!("onyx: {error}");
+            warn(&picked, &format!("onyx: {error}\n"));
             ExitCode::from(1)
         });
         // MN-04: ExitCode can't be read back, and onyx only uses 0 to 3.
         if let Some(n) = (1..=3).find(|n| code == ExitCode::from(*n)) {
-            println!(
-                "\n{}",
-                colour().paint(Tone::Warn, &format!("Exit code {n}."))
-            );
+            let text = colour().paint(Tone::Warn, &format!("Exit code {n}."));
+            say(&picked, &format!("\n{text}\n"));
+        }
+        if let Some(page) = &picked.page {
+            page.read()?;
+            continue;
         }
         let back = colour().paint(Tone::Dim, "Press Enter to go back to the menu.");
         print!("\n{back} ");
@@ -931,7 +1027,7 @@ fn run_history(
                 serde_json::json!({ "entries": [], "skipped_lines": 0, "left_out": 0 })
             );
         } else {
-            println!("Nothing in the history yet.");
+            say(cli, "Nothing in the history yet.\n");
         }
         return Ok(ExitCode::SUCCESS);
     };
@@ -940,7 +1036,7 @@ fn run_history(
     if cli.json {
         println!("{}", serde_json::to_string(&shown)?);
     } else {
-        print!("{}", colour().show(&shown));
+        say(cli, &colour().show(&shown));
     }
     Ok(ExitCode::from(shown.exit_code()))
 }
@@ -969,7 +1065,7 @@ fn run_optimize(
         print!("{}", colour().show(&preview));
     }
     // OP-07: a dry run never reaches sudo.
-    if stop_for_dry_run(startup) || !preview.has_work() {
+    if stop_for_dry_run(cli, startup) || !preview.has_work() {
         return Ok(ExitCode::SUCCESS);
     }
     if !go_ahead(cli, startup, &preview.question())? {
@@ -987,12 +1083,12 @@ fn run_optimize(
 }
 
 /// CN-07, SY-05: a dry run stops after the preview, saying why.
-fn stop_for_dry_run(startup: &Startup) -> bool {
+fn stop_for_dry_run(cli: &Cli, startup: &Startup) -> bool {
     let Decision::DryRun(_) = startup.decision else {
         return false;
     };
     if let Some(notice) = startup::dry_run_notice(startup.decision) {
-        eprintln!("onyx: {notice}");
+        warn(cli, &format!("onyx: {notice}\n"));
     }
     true
 }
@@ -1004,16 +1100,24 @@ fn go_ahead(
     question: &str,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let how = if cli.yes {
+        // P-14: the preview is seen before anything changes, question or not.
+        if let Some(page) = &cli.page {
+            print!("{}", page.text());
+        }
         Confirmed::YesFlag
     } else if !std::io::stdin().is_terminal() {
         return Err(
             "no terminal to ask for confirmation; pass --yes to go ahead. Nothing changed".into(),
         );
     } else {
-        match ask(startup, question)? {
+        match ask(cli, startup, question)? {
             Some(how) => how,
             None => {
-                println!("Nothing changed.");
+                match &cli.page {
+                    // MN-07: straight back to the menu.
+                    Some(page) => page.clear(),
+                    None => println!("Nothing changed."),
+                }
                 return Ok(false);
             }
         }
@@ -1028,8 +1132,14 @@ fn go_ahead(
 
 /// FP-03, FP-04: the fingerprint when the config asks for it, else (or when it isn't
 /// confirmed) the typed question. `None` is no.
-fn ask(startup: &Startup, question: &str) -> std::io::Result<Option<Confirmed>> {
+fn ask(cli: &Cli, startup: &Startup, question: &str) -> std::io::Result<Option<Confirmed>> {
     if startup.config.confirm == Confirm::Fingerprint {
+        // MN-07: `fprintd-verify` and what follows it need the normal screen.
+        if let Some(page) = &cli.page {
+            if !page.go_on(question)? {
+                return Ok(None);
+            }
+        }
         eprintln!("{question}");
         eprintln!("Touch the fingerprint sensor to go ahead, or press Ctrl-C to stop.");
         match fingerprint::verify(&startup.env.search_path) {
@@ -1037,7 +1147,7 @@ fn ask(startup: &Startup, question: &str) -> std::io::Result<Option<Confirmed>> 
             other => eprintln!("{other}; answer here instead."),
         }
     }
-    Ok(confirm(question)?.then_some(Confirmed::Typed))
+    Ok(confirm(cli, question)?.then_some(Confirmed::Typed))
 }
 
 /// P-14, CN-04: printed in full before anything changes, `--json` included.
@@ -1046,30 +1156,33 @@ fn print_preview(
     preview: &Survey,
     busy: &[Busy],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut out = std::io::stdout().lock();
     if cli.json {
         let preview = serde_json::json!({ "preview": { "report": preview.report, "busy": busy } });
-        writeln!(out, "{preview}")?;
+        println!("{preview}");
     } else {
-        writeln!(out, "{}\n", colour().paint(Tone::Strong, PREVIEW))?;
-        write!(out, "{}", colour().show(&preview.report))?;
+        let mut text = format!("{}\n\n", colour().paint(Tone::Strong, PREVIEW));
+        text += &colour().show(&preview.report);
         if !busy.is_empty() {
-            writeln!(out)?;
+            text.push('\n');
         }
         for left_out in busy {
-            let text = format!(
+            let line = format!(
                 "Left out while {} is running: {}",
                 left_out.program, left_out.name
             );
-            writeln!(out, "{}", colour().paint(Tone::Dim, &text))?;
+            text += &format!("{}\n", colour().paint(Tone::Dim, &line));
         }
+        say(cli, &text);
     }
-    out.flush()?;
+    std::io::stdout().flush()?;
     Ok(())
 }
 
 /// Asks on stderr; only `y` or `yes` is a yes (CN-05).
-fn confirm(question: &str) -> std::io::Result<bool> {
+fn confirm(cli: &Cli, question: &str) -> std::io::Result<bool> {
+    if let Some(page) = &cli.page {
+        return page.ask(question);
+    }
     let question = Colour::on(&std::io::stderr()).paint(Tone::Strong, question);
     eprint!("\n{question} [y/N] ");
     let mut answer = String::new();
@@ -1082,7 +1195,7 @@ fn run_scan(cli: &Cli, startup: &Startup) -> Result<ExitCode, Box<dyn std::error
     if cli.json {
         println!("{}", serde_json::to_string(&report)?);
     } else {
-        print!("{}", colour().show(&report));
+        say(cli, &colour().show(&report));
     }
     // SC-07, P-13
     Ok(if report.partial {
