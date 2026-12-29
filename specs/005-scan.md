@@ -5,7 +5,7 @@ Prefix: SC
 
 ## Goal
 
-`onyx scan` tells the user how much space onyx could free, and where, without changing anything. Its numbers are exactly what `clean` would act on, because it asks safe delete for a dry run of the same plan instead of measuring separately.
+`onyx scan` tells the user how much space onyx could free, and where, without changing anything. Its numbers are what `clean` would act on, now or once a running program is closed (SC-11), because it asks safe delete for a dry run of the same plan instead of measuring separately.
 
 ## Non-goals
 
@@ -29,6 +29,7 @@ Prefix: SC
 - **SC-05** The report ends with a total and says which command would free the space (`onyx clean`). A rule with `clean_with` (P-07) names its tool next to its size and lists the full command below the rules (LK-05), since `clean` will run it instead of deleting files. Inside another command's own preview (`clean`, `purge`, `installer`, `uninstall`), the total names no command, since it would only name the one running (#85).
 - **SC-06** With `--json`, the report is one JSON object on stdout: the total, and for each rule its id, name, category, mode, bytes, `clean_with`, and items (path, bytes, outcome or skip reason), plus the rule-engine skips (RE-09, RE-10) and the inactive rule ids. The shape is a stable interface (P-11).
 - **SC-07** Matches the rules engine skipped (symlinks, unreadable directories) are reported, not counted. If any directory couldn't be read, the exit code is 3 (P-13) and the report says the scan is partial (P-12).
+- **SC-11** A rule whose program is running (CN-03) is still measured and listed, with the program's name on its line, but `clean` would leave it out, so it isn't part of what the total says can be freed now. When there are such rules, the total line gives what `onyx clean` frees now, and a second line gives the rest and names the programs to close. Its cleanup command isn't listed (LK-05), as it wouldn't run. In `--json`, such a rule has `in_use_by`, and the report has `in_use`, the bytes in all of them; `total` still covers every rule.
 - **SC-08** The global flags work after the command name: `onyx scan --json` is the same as `onyx --json scan` (CL-01).
 - **SC-09** `onyx` with no command runs `scan`.
 - **SC-10** A rule's `requires` (RE-08) is looked up only in the absolute entries of `$PATH`. Relative entries, which would depend on the current directory, are ignored.
@@ -37,6 +38,7 @@ Prefix: SC
 
 - Smoke tests run the real binary in a temp home (as 004) with files laid out to match built-in and user rules, and assert on the `--json` output.
 - SC-01: snapshot the whole temp home, including the state and trash directories, before and after `onyx scan`, `onyx scan --live` and `onyx scan --dry-run`.
+- SC-11: a dummy process named in a rule's `processes`, as CN-03's test does; the text and the JSON name it, and the totals are split.
 - SC-04 is a table test of the size formatter.
 
 ## Decisions

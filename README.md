@@ -24,6 +24,8 @@ Runs these commands
 Total: 22.2 GiB can be freed with `onyx clean`.
 ```
 
+A cache whose program is running is listed with that program's name and kept out of the total; a last line says how much closing it would add.
+
 On a terminal it's in colour, with bars; set `NO_COLOR=1` for plain text. `onyx scan --json` prints every path, its size, and anything skipped and why.
 
 `onyx clean` frees that space. It always shows the full preview first, asks once (default no), and then:
