@@ -60,6 +60,7 @@ pub fn browse(root: &Path, ctx: &Context, dry_run: Option<&str>) -> Result<(), B
                         browser.mark(candidate);
                     }
                 }
+                Effect::Copy(path) => screen.copy(&path)?,
                 Effect::Trash => {
                     let picked = browser.picked();
                     let Some(trashed) = trash(&screen, &picked, ctx, dry_run, size)? else {

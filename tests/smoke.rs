@@ -2508,7 +2508,7 @@ fn op_15_op_16_op_17_checks_only_read_and_never_use_sudo() {
         let text = stdout(&out);
         assert!(text.contains("    bad.service\n"), "{text}");
         assert!(text.contains("    mine.service (user)\n"), "{text}");
-        assert!(text.contains("systemctl status <unit>"), "{text}");
+        assert!(text.contains("look closer: systemctl status "), "{text}");
     }
     let ran = tools.ran();
     assert!(!ran.contains("sudo"), "{ran}");
@@ -2844,12 +2844,15 @@ fn hi_08_hi_09_history_opens_a_screen_on_a_terminal() {
     )
     .unwrap();
     let before = snapshot(&home.path);
-    let Some((code, screen)) = onyx_pty(&home, "history", &["\r", "q", "q"], &[]) else {
+    let Some((code, screen)) = onyx_pty(&home, "history", &["\r", "c", "q", "q"], &[]) else {
         return eprintln!("skipped: script(1) or timeout(1) isn't installed");
     };
     assert_eq!(code, Some(0), "{screen}");
     assert!(screen.contains("Pacman cache, old versions"), "{screen}");
     assert!(screen.contains("/usr/bin/paccache -rk2"), "HI-09: {screen}");
+    // CP-01: "/usr/bin/sudo -- /usr/bin/paccache -rk2"
+    let sent = "\x1b]52;c;L3Vzci9iaW4vc3VkbyAtLSAvdXNyL2Jpbi9wYWNjYWNoZSAtcmsy\x07";
+    assert!(screen.contains(sent), "{screen:?}");
     assert!(restored(&screen), "{screen:?}");
     assert_eq!(snapshot(&home.path), before);
 

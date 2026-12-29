@@ -188,7 +188,7 @@ impl<Id: Clone + Eq + Hash> Picker<Id> {
             // With nothing ticked there is nothing to preview.
             Key::Open if self.ticked().next().is_some() => return Effect::Done,
             Key::Quit => return Effect::Cancel,
-            Key::Open | Key::Back | Key::Sort | Key::Help | Key::Trash => {}
+            Key::Open | Key::Back | Key::Sort | Key::Help | Key::Trash | Key::Copy => {}
         }
         Effect::Redraw
     }

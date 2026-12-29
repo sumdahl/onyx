@@ -7,6 +7,7 @@ use super::{EntryKind, Node, share, size, suffix};
 use crate::safe_delete::Candidate;
 use crate::scan::human_size;
 use crate::style::{self, Colour, Tone};
+use crate::terminal::{COPIED, NOT_COPIED, copyable};
 
 #[cfg(test)]
 mod tests;
@@ -29,6 +30,8 @@ pub enum Key {
     Mark,
     /// AN-20
     Trash,
+    /// CP-01
+    Copy,
     /// CN-15: only the checklist of `onyx clean --pick` uses it.
     All,
     Quit,
@@ -53,6 +56,7 @@ pub fn keys(bytes: &[u8]) -> Vec<Key> {
             b'?' => Key::Help,
             b' ' => Key::Mark,
             b'd' => Key::Trash,
+            b'c' => Key::Copy,
             b'a' => Key::All,
             // Raw mode turns Ctrl-C into a byte, so it never kills onyx mid-draw.
             b'q' | 0x03 => Key::Quit,
@@ -112,6 +116,8 @@ pub enum Effect {
     Mark(PathBuf),
     /// AN-20: preview and trash `Browser::picked`.
     Trash,
+    /// AN-26: the clipboard gets this.
+    Copy(String),
     Quit,
 }
 
@@ -143,6 +149,8 @@ pub struct Browser {
     marks: Vec<Marked>,
     /// AN-25
     note: Option<&'static str>,
+    /// AN-26: said instead of the keys until the next key.
+    message: Option<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -170,6 +178,7 @@ impl Browser {
             rows: 10,
             marks: Vec::new(),
             note: None,
+            message: None,
         };
         browser.show(files);
         browser
@@ -230,6 +239,7 @@ impl Browser {
     }
 
     pub fn press(&mut self, key: Key) -> Effect {
+        self.message = None;
         if self.help {
             self.help = false;
             return if key == Key::Quit {
@@ -261,6 +271,7 @@ impl Browser {
             Key::Mark => return self.toggle_mark(),
             Key::Trash if self.marks.is_empty() && self.view.entries.is_empty() => {}
             Key::Trash => return Effect::Trash,
+            Key::Copy => return self.copy(),
             Key::All => {}
             Key::Quit => return Effect::Quit,
         }
@@ -339,6 +350,23 @@ impl Browser {
             });
         }
         trail.unwrap_or_default()
+    }
+
+    /// AN-26
+    fn copy(&mut self) -> Effect {
+        let Some(path) = self.selected_path() else {
+            return Effect::Redraw;
+        };
+        match copyable(path.to_string_lossy().into_owned()) {
+            Some(path) => {
+                self.message = Some(COPIED);
+                Effect::Copy(path)
+            }
+            None => {
+                self.message = Some(NOT_COPIED);
+                Effect::Redraw
+            }
+        }
     }
 
     fn selected_path(&self) -> Option<PathBuf> {
@@ -474,7 +502,9 @@ impl Browser {
         if roomy {
             lines.push(String::new());
         }
-        let footer = if roomy {
+        let footer = if let Some(message) = self.message {
+            message.to_owned()
+        } else if roomy {
             KEYS.to_owned()
         } else {
             format!("{}  {KEYS}", self.state())
@@ -518,7 +548,7 @@ impl Browser {
     }
 }
 
-const KEYS: &str = "↑↓ move  Enter open  ← up  Space mark  d trash  s sort  ? help  q quit";
+const KEYS: &str = "↑↓ move  Enter open  ← up  Space mark  d trash  c copy  ? help  q quit";
 
 /// Whether there's room for more than the title, the entries and the keys.
 fn is_roomy(height: usize) -> bool {
@@ -532,7 +562,7 @@ pub(super) fn rows_in(height: usize) -> usize {
         .max(1)
 }
 
-const HELP: [&str; 11] = [
+const HELP: [&str; 12] = [
     "",
     "  j k ↓ ↑        move",
     "  g G Home End   first, last",
@@ -543,6 +573,7 @@ const HELP: [&str; 11] = [
     "  r              measure this folder again",
     "  Space          mark or unmark, then move down",
     "  d              move the marked items (or this one) to the trash, after a preview",
+    "  c              copy the path",
     "  q Ctrl-C       quit (any other key closes this help)",
 ];
 

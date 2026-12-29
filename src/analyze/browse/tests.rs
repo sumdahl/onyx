@@ -207,6 +207,18 @@ fn an_12_an_16_the_screen_fits_and_marks_the_selection() {
 }
 
 #[test]
+fn an_26_c_copies_the_selected_path_and_says_so() {
+    let mut browser = browser();
+    assert_eq!(keys(b"c"), [Key::Copy]);
+    assert_eq!(browser.press(Key::Copy), Effect::Copy("/r/big".to_owned()));
+    let last = browser.lines(80, 24, Colour::Off).pop().unwrap();
+    assert_eq!(last, "Sent to the clipboard.");
+    browser.press(Key::Down);
+    let last = browser.lines(80, 24, Colour::Off).pop().unwrap();
+    assert!(last.contains("c copy"), "the keys are back: {last}");
+}
+
+#[test]
 fn an_12_an_25_a_tall_screen_has_a_summary_and_small_entries_step_back() {
     let tree = folder_node(
         "/r",

@@ -145,9 +145,12 @@ fn op_16_failed_units_are_named_with_where_to_look() {
     let user = Some((Some(0), "mine.timer loaded failed failed Mine\n".to_owned()));
     let lines = failed_unit_lines(system, user);
     assert_eq!(lines[0], "bad.service");
-    assert_eq!(lines[1], "mine.timer (user)");
-    assert!(lines[2].contains("systemctl status <unit>"), "{lines:?}");
-    assert!(lines[2].contains("journalctl -b -u <unit>"), "{lines:?}");
+    assert_eq!(lines[1], "  look closer: systemctl status bad.service");
+    assert_eq!(lines[2], "mine.timer (user)");
+    assert_eq!(
+        lines[3],
+        "  look closer: systemctl --user status mine.timer"
+    );
 
     let none = failed_unit_lines(
         Some((Some(0), String::new())),

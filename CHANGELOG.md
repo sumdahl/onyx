@@ -6,7 +6,11 @@ The release workflow publishes the section matching the pushed tag as the GitHub
 
 ## [Unreleased]
 
+### Added
+- `c` copies the selected path in `onyx analyze`, and the path or command in `onyx history`, through the terminal's clipboard support (OSC 52).
+
 ### Changed
+- `onyx optimize` prints the exact `systemctl status` command for each failed unit.
 - `onyx history` on a terminal opens a screen grouped by day, with short names, and Enter for the full details. `--list` prints the listing as before; pipes and `--json` are unchanged.
 - `onyx analyze` has a clearer screen: a summary line, dimmed small items, no empty bars. On btrfs it says that sizes are before compression.
 - Leaving `Analyze`, `Status` or `History` goes straight back to the menu.

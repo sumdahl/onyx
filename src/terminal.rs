@@ -7,6 +7,10 @@ use std::os::fd::AsFd;
 
 use rustix::termios::{self, OptionalActions, SpecialCodeIndex, Termios};
 
+/// CP-01, CP-02: what a screen says after `c`.
+pub(crate) const COPIED: &str = "Sent to the clipboard.";
+pub(crate) const NOT_COPIED: &str = "Not copied: it has characters that aren't safe to paste.";
+
 /// The terminal in raw mode on the alternate screen. Dropping it puts everything back,
 /// whether onyx leaves by `q`, an error or a panic (AN-15).
 pub(crate) struct Screen {
@@ -50,6 +54,12 @@ impl Screen {
         }
     }
 
+    /// CP-01: hands `text` to the terminal for the clipboard (OSC 52). The terminal never
+    /// says whether it took it.
+    pub(crate) fn copy(&self, text: &str) -> io::Result<()> {
+        write_out(&format!("\x1b]52;c;{}\x07", base64(text.as_bytes())))
+    }
+
     /// Waits for a key and gives its first byte.
     pub(crate) fn wait_byte(&self) -> io::Result<u8> {
         loop {
@@ -82,8 +92,77 @@ impl Drop for Screen {
     }
 }
 
+/// CP-02: `text` if it can be pasted safely and is the real name: no control characters
+/// (a pasted newline can run a command), and nothing that was unreadable as text.
+pub(crate) fn copyable(text: String) -> Option<String> {
+    let bad = |c: char| c.is_control() || c == char::REPLACEMENT_CHARACTER;
+    (!text.contains(bad)).then_some(text)
+}
+
+/// CP-03: `word` as one word of a shell command, quoted only if it must be.
+pub(crate) fn shell_word(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.to_owned();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let at = |index: usize| u32::from(chunk.get(index).copied().unwrap_or(0));
+        let bits = at(0) << 16 | at(1) << 8 | at(2);
+        for digit in 0..4 {
+            text.push(if digit <= chunk.len() {
+                char::from(DIGITS[(bits >> (18 - 6 * digit) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    text
+}
+
 fn write_out(text: &str) -> io::Result<()> {
     let mut out = io::stdout().lock();
     out.write_all(text.as_bytes())?;
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cp_01_base64_matches_the_rfc_4648_examples() {
+        for (text, encoded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("~/é", "fi/DqQ=="),
+        ] {
+            assert_eq!(base64(text.as_bytes()), encoded);
+        }
+    }
+
+    #[test]
+    fn cp_02_unsafe_or_unreadable_names_are_not_copied() {
+        assert_eq!(copyable("/h/a b".into()), Some("/h/a b".into()));
+        assert_eq!(copyable("/h/a\nrm -r x".into()), None);
+        assert_eq!(copyable("/h/a\u{1b}[0m".into()), None);
+        assert_eq!(copyable("/h/a\u{fffd}".into()), None);
+    }
+
+    #[test]
+    fn cp_03_words_are_quoted_only_when_needed() {
+        assert_eq!(shell_word("bad@1.service"), "bad@1.service");
+        assert_eq!(shell_word("a b"), "'a b'");
+        assert_eq!(shell_word("it's"), r"'it'\''s'");
+        assert_eq!(shell_word(r"x\x2dy.mount"), r"'x\x2dy.mount'");
+        assert_eq!(shell_word(""), "''");
+    }
 }
