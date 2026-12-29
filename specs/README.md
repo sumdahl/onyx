@@ -74,3 +74,4 @@ What this spec deliberately leaves out.
 | 023 | [Colour and layout](023-look.md) | LK | Accepted |
 | 024 | [`onyx overview`](024-overview.md) | OV | Implemented |
 | 025 | [`onyx restore`](025-restore.md) | RS | Implemented |
+| 026 | [`onyx remind`](026-remind.md) | RM | Implemented |

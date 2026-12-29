@@ -33,7 +33,7 @@ onyx carries the allowed signers in the binary (from `.github/allowed_signers` a
 - **SE-09** In debug builds only (the ones tests use), `ONYX_TEST_ALLOWED_SIGNERS` names an allowed-signers file to use instead of the built-in one, so tests can sign a fake release with a test key. Release builds don't read it.
 
 ### `onyx remove`
-- **SE-07** `onyx remove` lists, with sizes, onyx's binary (under SE-04's rule), `~/.config/onyx`, `$XDG_CACHE_HOME/onyx`, and `$XDG_STATE_HOME/onyx` except the operation log, which stays unless `--with-log` is given. It also lists the completion files from README's paths, if present.
+- **SE-07** `onyx remove` lists, with sizes, onyx's binary (under SE-04's rule), `~/.config/onyx`, `$XDG_CACHE_HOME/onyx`, and `$XDG_STATE_HOME/onyx` except the operation log, which stays unless `--with-log` is given. It also takes the reminder's files, and stops its timer first (RM-07). It also lists the completion files from README's paths, if present.
 - **SE-08** Everything goes to the trash through safe delete after the dry run and one question, default no. `--permanent` deletes instead. It ends by saying what was kept, and that onyx is gone.
 
 ## Test strategy

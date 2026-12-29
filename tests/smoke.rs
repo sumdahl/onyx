@@ -3042,6 +3042,148 @@ fn rs_02_rs_08_a_ticked_item_comes_back_after_y() {
     assert!(restored(&screen), "{screen:?}");
 }
 
+/// A `$PATH` folder with a fake `systemctl` and `notify-send` that record their arguments;
+/// `systemctl` exits with `exit`.
+fn reminder_tools(home: &Home, exit: i32) -> String {
+    let bin = home.path.join("fake-bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, exit) in [("systemctl", exit), ("notify-send", 0)] {
+        let tool = bin.join(name);
+        let ran = home.path.join("tools.ran");
+        let text = format!(
+            "#!/bin/sh\necho {name} \"$@\" >> '{}'\nexit {exit}\n",
+            ran.display()
+        );
+        fs::write(&tool, text).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    bin.to_str().unwrap().to_owned()
+}
+
+fn tools_ran(home: &Home) -> String {
+    fs::read_to_string(home.path.join("tools.ran")).unwrap_or_default()
+}
+
+#[test]
+fn rm_01_rm_02_a_reminder_notifies_and_a_dry_run_doesnt() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let path = reminder_tools(&home, 0);
+    let env = [("PATH", path.as_str())];
+    let before = snapshot(&home.path);
+
+    let dry = home.onyx(&["remind", "--at", "1", "--dry-run"], &env);
+    assert!(stdout(&dry).contains("Would send"), "{}", stdout(&dry));
+    assert_eq!(snapshot(&home.path), before, "P-05");
+
+    let out = home.onyx(&["remind", "--at", "1", "--json"], &env);
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["notified"], true, "{json}");
+    assert!(json["used_percent"].as_u64().unwrap() >= 1, "{json}");
+    let ran = tools_ran(&home);
+    assert!(
+        ran.starts_with("notify-send") && ran.contains("% full"),
+        "{ran}"
+    );
+
+    assert_eq!(
+        home.onyx(&["remind", "--at", "1"], &[]).status.code(),
+        Some(1)
+    );
+    assert_eq!(
+        home.onyx(&["remind", "--at", "101"], &env).status.code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn rm_03_rm_04_rm_05_the_daily_check_goes_on_and_off() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let path = reminder_tools(&home, 0);
+    let env = [("PATH", path.as_str())];
+    let service = home.path.join(".config/systemd/user/onyx-remind.service");
+    let timer = home.path.join(".config/systemd/user/onyx-remind.timer");
+    let before = snapshot(&home.path);
+
+    let dry = home.onyx(&["remind", "--on", "--dry-run"], &env);
+    assert!(stdout(&dry).contains("enable --now"), "{}", stdout(&dry));
+    assert_eq!(home.onyx(&["remind", "--on"], &env).status.code(), Some(1));
+    assert_eq!(snapshot(&home.path), before, "P-05, and no terminal is no");
+
+    let on = home.onyx(&["remind", "--on", "--at", "80", "--yes"], &env);
+    assert!(on.status.success(), "{}", stderr(&on));
+    let text = fs::read_to_string(&service).unwrap();
+    assert!(text.contains("remind --live --at 80"), "{text}");
+    assert!(exists(&timer));
+    assert_eq!(
+        tools_ran(&home),
+        "systemctl --user daemon-reload\nsystemctl --user enable --now onyx-remind.timer\n"
+    );
+
+    let dry = home.onyx(&["remind", "--off", "--dry-run"], &env);
+    assert!(dry.status.success() && exists(&service) && exists(&timer));
+    let off = home.onyx(&["remind", "--off", "--yes"], &env);
+    assert!(off.status.success(), "{}", stderr(&off));
+    assert!(!exists(&service) && !exists(&timer));
+    assert!(tools_ran(&home).contains("disable --now onyx-remind.timer"));
+    let history = stdout(&home.onyx(&["history"], &[]));
+    assert!(history.contains("systemctl --user enable"), "{history}");
+}
+
+#[test]
+fn rm_04_rm_05_rm_06_failures_and_foreign_files_are_left_alone() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let path = reminder_tools(&home, 1);
+    let env = [("PATH", path.as_str())];
+    let service = home.path.join(".config/systemd/user/onyx-remind.service");
+    let on = home.onyx(&["remind", "--on", "--yes"], &env);
+    assert_eq!(on.status.code(), Some(3), "{}", stdout(&on));
+    let off = home.onyx(&["remind", "--off", "--yes"], &env);
+    assert_eq!(off.status.code(), Some(3), "{}", stdout(&off));
+    assert!(exists(&service), "still on, so kept");
+
+    fs::write(&service, "[Service]\n").unwrap();
+    for args in [["remind", "--on", "--yes"], ["remind", "--off", "--yes"]] {
+        let out = home.onyx(&args, &env);
+        assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+        assert!(stderr(&out).contains("didn't write it"), "{}", stderr(&out));
+    }
+    assert_eq!(fs::read_to_string(&service).unwrap(), "[Service]\n");
+}
+
+#[test]
+fn rm_07_remove_stops_the_daily_check_and_takes_its_files() {
+    if is_root() {
+        return eprintln!("skipped: onyx refuses root (CL-07)");
+    }
+    let home = Home::new();
+    let path = reminder_tools(&home, 0);
+    let env = [("PATH", path.as_str())];
+    let timer = home.path.join(".config/systemd/user/onyx-remind.timer");
+    assert!(
+        home.onyx(&["remind", "--on", "--yes"], &env)
+            .status
+            .success()
+    );
+
+    // The binary under test is outside this home, so only onyx's own files go.
+    let dry = home.onyx(&["remove", "--dry-run"], &env);
+    assert!(stdout(&dry).contains("disable --now"), "{}", stdout(&dry));
+    assert!(exists(&timer));
+    let out = home.onyx(&["remove", "--yes"], &env);
+    assert!(out.status.success(), "{}{}", stdout(&out), stderr(&out));
+    assert!(tools_ran(&home).contains("disable --now onyx-remind.timer"));
+    assert!(!exists(&timer));
+}
+
 /// A signed fake release `v9.9.9` for `onyx update`, built with a test key, real `tar`,
 /// `sha256sum` and `ssh-keygen`, and served by a fake `curl`. `pack` fills the release's
 /// top folder before the default `onyx` (if it made none), packing and signing; `tamper` changes the release after. `None`

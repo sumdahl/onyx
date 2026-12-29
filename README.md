@@ -4,7 +4,7 @@ Reclaim disk space on Linux, safely.
 
 onyx finds what is filling your disk (caches, build artifacts, old packages, installers, leftovers from removed apps), shows you exactly what it would remove, and removes only what it can prove is safe to remove. It works on any Linux distribution. Distro-specific steps turn on only where their tools are installed; pacman is the first, with apt, dnf, zypper, Flatpak and Snap planned.
 
-> **Status: v0.4.0, early.** `onyx overview`, `onyx scan`, `onyx clean`, `onyx purge`, `onyx installer`, `onyx uninstall`, `onyx system`, `onyx optimize`, `onyx history`, `onyx restore`, `onyx analyze`, `onyx status`, `onyx update` and `onyx remove` work. Other commands are being built spec-first.
+> **Status: v0.4.0, early.** `onyx overview`, `onyx scan`, `onyx clean`, `onyx purge`, `onyx installer`, `onyx uninstall`, `onyx system`, `onyx optimize`, `onyx history`, `onyx restore`, `onyx remind`, `onyx analyze`, `onyx status`, `onyx update` and `onyx remove` work. Other commands are being built spec-first.
 
 ## Commands
 
@@ -115,6 +115,16 @@ onyx history --since 2026-10-01    # this month's removals
 ```sh
 onyx restore                       # choose from a list
 onyx restore ~/Downloads/big.iso   # just this one
+```
+
+### A reminder when the disk fills up
+
+`onyx remind` sends a desktop notification if your home disk is nearly full. It never cleans anything. Off until you turn it on:
+
+```sh
+onyx remind --on            # check daily, with a systemd user timer
+onyx remind --on --at 80    # remind at 80% instead of 90%
+onyx remind --off           # stop, and remove the timer
 ```
 
 ### Shell completions

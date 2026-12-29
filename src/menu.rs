@@ -182,13 +182,13 @@ const FOOTER: &str = "↑↓/jk move  ·  Enter run  ·  q quit";
 
 /// LK-08: how full the disk holding the home folder is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Disk {
+pub(crate) struct Disk {
     used: u64,
-    free: u64,
+    pub(crate) free: u64,
 }
 
 impl Disk {
-    fn holding(home: &Path) -> Option<Self> {
+    pub(crate) fn holding(home: &Path) -> Option<Self> {
         let stat = rustix::fs::statvfs(home).ok()?;
         // As `df` counts: free is what this user can still write.
         Some(Self {
@@ -197,18 +197,21 @@ impl Disk {
         })
     }
 
-    fn line(self, colour: Colour) -> String {
+    /// How full it is, rounded up as `df` does.
+    pub(crate) fn percent(self) -> f64 {
         let total = self.used.saturating_add(self.free).max(1);
         // Display precision only.
         #[allow(clippy::cast_precision_loss)]
         let percent = self.used as f64 * 100.0 / total as f64;
+        percent.ceil()
+    }
+
+    fn line(self, colour: Colour) -> String {
+        let total = self.used.saturating_add(self.free).max(1);
+        let percent = self.percent();
         let bar = colour.bar(Tone::of_use(percent), self.used, total, 24);
         let free = colour.paint(Tone::Strong, &human_size(self.free));
-        // Rounded up, as `df` does.
-        format!(
-            "  Home disk  {bar}  {:.0}% used, {free} free",
-            percent.ceil()
-        )
+        format!("  Home disk  {bar}  {percent:.0}% used, {free} free")
     }
 }
 
